@@ -39,6 +39,27 @@ function DadosDoHotel({ eu }: { eu: Eu }) {
   );
 }
 
+function ReporDemonstracao() {
+  const { recarregar } = useSessao();
+  const [feito, setFeito] = useState(false);
+  const a = useAccao();
+  return (
+    <div className="card max-w-xl space-y-3 p-5">
+      <p className="font-semibold">Demonstração</p>
+      <p className="text-sm text-muted">
+        Volta a pôr o dia de exemplo: hóspedes em casa, chegadas e saídas de hoje, pedidos online e quartos por limpar.
+        Repõe-se sozinha de 30 em 30 minutos quando ninguém está a mexer.
+      </p>
+      <Erro texto={a.erro} />
+      {feito && <p className="text-sm font-semibold text-success" role="status">Demonstração reposta.</p>}
+      <button type="button" className="btn btn-ghost" disabled={a.ocupado}
+        onClick={async () => { setFeito(false); if (await a.fazer(() => api.demoRepor())) { await recarregar(); setFeito(true); } }}>
+        {a.ocupado ? "A repor…" : "Repor a demonstração"}
+      </button>
+    </div>
+  );
+}
+
 function Copiar({ texto, rotulo }: { texto: string; rotulo: string }) {
   const [feito, setFeito] = useState(false);
   return (
@@ -267,7 +288,12 @@ function Gestao({ eu }: { eu: Eu }) {
           <button key={k} type="button" role="tab" aria-selected={aba === k} className={`tab ${aba === k ? "tab-on" : ""}`} onClick={() => router.replace(`/gestao?aba=${k}`)}>{ABAS[k]}</button>
         ))}
       </div>
-      {aba === "hotel" && <DadosDoHotel key={eu.hotel?.id} eu={eu} />}
+      {aba === "hotel" && (
+        <div className="space-y-4">
+          {eu.demonstracao && <ReporDemonstracao />}
+          <DadosDoHotel key={eu.hotel?.id} eu={eu} />
+        </div>
+      )}
       {aba === "online" && <ReservaOnline eu={eu} />}
       {aba === "quartos" && <Quartos />}
       {aba === "equipa" && <Equipa eu={eu} />}

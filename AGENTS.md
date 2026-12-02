@@ -33,3 +33,12 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Os avisos (pedido online → recepção e gerentes; quarto por limpar → limpeza) saem da função `hotel-avisos` do
   repositório appbossao, com a chave `PROGRESSIER_HOTEL_API_KEY` nos segredos das funções do projecto appbossao.
   Nunca `PROGRESSIER_API_KEY` (é a do BOSS) nem a do restaurante: o Progressier entrega na aplicação da chave.
+
+## Demonstração
+
+- A demonstração para os comerciais é a empresa «Hotel Baía Azul (Demonstração)», criada por
+  `producao/01_demonstracao.sql`. Contas (pelo nome de utilizador): `hotel.dono`, `hotel.recepcao` e `hotel.limpeza`, com
+  a mesma senha da demonstração do restaurante (só o hash fica guardado, em `hotel.demo`). Repõe-se sozinha de 30 em 30
+  minutos quando ninguém está a mexer, e quem gere pode repô-la em Gestão › Hotel. A reserva online está em
+  `/reservar/baia-azul`. Na base de testes há a mesma, «Hotel Baía Azul (Demonstração de teste)»
+  (`base-de-testes/05_demonstracao_teste.sql`).

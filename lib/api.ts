@@ -72,6 +72,8 @@ export const api = {
   // --- o hotel
   eu: () => rpc<Eu | null>("eu"),
   activar: (nome: string) => rpc<Eu>("activar", { p_nome: nome }),
+  /** Só na empresa de demonstração: volta a pôr os hóspedes, as reservas e os quartos de exemplo. */
+  demoRepor: () => rpc<Eu>("demo_repor"),
   definicoesGuardar: (p: Partial<{ nome: string; hora_entrada: string; hora_saida: string; largura_talao: 58 | 80; reservas_online: boolean; codigo_publico: string; telefone: string; email_reservas: string; morada: string }>) =>
     rpc<Eu>("definicoes_guardar", { p }),
 
