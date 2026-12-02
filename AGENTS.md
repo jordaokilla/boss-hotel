@@ -42,3 +42,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   minutos quando ninguém está a mexer, e quem gere pode repô-la em Gestão › Hotel. A reserva online está em
   `/reservar/baia-azul`. Na base de testes há a mesma, «Hotel Baía Azul (Demonstração de teste)»
   (`base-de-testes/05_demonstracao_teste.sql`).
+
+## Produção
+
+- A aplicação está em `https://hotel.boss.ao` (projecto Vercel `boss-hotel`, ramo `main`; o domínio é um CNAME no
+  Cloudflare, como o de `saude.boss.ao`). As variáveis `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+  de produção apontam para a base do BOSS; sem elas, e nas pré-visualizações, a aplicação liga-se à base de testes.
+- A base do BOSS recebe as migrações `*_hotel*.sql` do repositório `appbossao` pela mesma ordem dos ficheiros. O módulo
+  já era conhecido do ecrã do BOSS (Configurações › Módulos), por isso a base pôde publicá-lo directamente.
