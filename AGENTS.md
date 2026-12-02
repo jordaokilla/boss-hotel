@@ -24,3 +24,12 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Português de Angola formal, com palavras simples.
 - As provas da base correm em `base-de-testes/provas_*.mjs`, contra a base de testes (`01c_facturacao_credito.sql`
   traz para lá as regras de recibos e notas de crédito da produção).
+
+## Notificações (Progressier)
+
+- A aplicação «Boss Hotel» no Progressier tem o código `WqWDQhAOiMKPrQTN6AGg`. Na Vercel, a variável
+  `NEXT_PUBLIC_PROGRESSIER_ID` de produção leva esse código; sem ela a aplicação usa o manifesto e o service worker
+  próprios.
+- Os avisos (pedido online → recepção e gerentes; quarto por limpar → limpeza) saem da função `hotel-avisos` do
+  repositório appbossao, com a chave `PROGRESSIER_HOTEL_API_KEY` nos segredos das funções do projecto appbossao.
+  Nunca `PROGRESSIER_API_KEY` (é a do BOSS) nem a do restaurante: o Progressier entrega na aplicação da chave.
