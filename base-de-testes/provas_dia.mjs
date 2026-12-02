@@ -6,7 +6,7 @@ if (!URL || !CHAVE || !SENHA) { console.error("Faltam URL, CHAVE ou SENHA."); pr
 
 let passou = 0, falhou = 0;
 const ok = (cond, nome, extra = "") => { cond ? passou++ : falhou++; console.log(`${cond ? "✓" : "✗"} ${nome}${cond ? "" : "  → " + extra}`); };
-const js = (x) => JSON.stringify(x).slice(0, 300);
+const js = (x) => String(JSON.stringify(x)).slice(0, 300);
 
 async function entrar(email) {
   const r = await fetch(`${URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: CHAVE, "Content-Type": "application/json" }, body: JSON.stringify({ email, password: SENHA }) });
