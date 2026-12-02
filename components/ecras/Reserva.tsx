@@ -306,10 +306,13 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
           <ul className="card divide-y divide-line px-4">
             {c.linhas.map((l, k) => (
               <li key={l.id ?? `noites-${k}`} className="flex items-center justify-between gap-3 py-3">
-                <span className="min-w-0 text-[15px]"><span className="block">{l.id ? `${quantidade(l.quantidade)} × ${l.descricao}` : `${l.descricao.split(" (")[0]} · ${plural(l.quantidade, "noite", "noites")}`}</span></span>
+                <span className="min-w-0 text-[15px]">
+                  <span className="block">{l.id ? `${quantidade(l.quantidade)} × ${l.origem === "restaurante" ? l.descricao.replace(/^Restaurante · /, "") : l.descricao}` : `${l.descricao.split(" (")[0]} · ${plural(l.quantidade, "noite", "noites")}`}</span>
+                  {l.origem === "restaurante" && <span className="pill mt-1">Restaurante</span>}
+                </span>
                 <span className="flex shrink-0 items-center gap-2 tabular-nums">
                   {kz(l.total)}
-                  {l.id && eu.papel === "gerente" && (
+                  {l.id && eu.papel === "gerente" && l.origem !== "restaurante" && (
                     <button type="button" className="rounded-lg p-1.5 text-muted hover:text-danger" aria-label={`Anular ${l.descricao}`} onClick={async () => {
                       const m = window.prompt("Motivo da anulação");
                       if (m) feito(await a.fazer(() => api.contaAnular(l.id!, m)));
