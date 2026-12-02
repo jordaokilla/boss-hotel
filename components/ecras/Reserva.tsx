@@ -1,0 +1,417 @@
+"use client";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { ArrowLeft, Mail, Phone, Plus, Trash2 } from "lucide-react";
+import { ErroBase, api } from "@/lib/api";
+import { DOC_IDENT, DOCUMENTO, FORMA, ORIGEM, data, hojeEmLuanda, kz, plural, quantidade, somaDias } from "@/lib/formato";
+import type { Cliente, Conta, DocIdent, Disponibilidade, Eu, Forma, ProdutoBoss } from "@/lib/tipos";
+import { Carregar, Moldura } from "@/components/Moldura";
+import { Folha } from "@/components/Folha";
+import { Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
+
+const FORMAS = (Object.keys(FORMA) as Forma[]).map((f) => ({ v: f, nome: FORMA[f] }));
+
+function Linha({ nome, valor, forte = false }: { nome: string; valor: React.ReactNode; forte?: boolean }) {
+  return (
+    <div className={`flex justify-between gap-3 py-1.5 ${forte ? "font-display text-lg font-bold" : "text-[15px]"}`}>
+      <span className={forte ? "" : "text-muted"}>{nome}</span>
+      <span className="text-right tabular-nums">{valor}</span>
+    </div>
+  );
+}
+
+/** Quartos livres para as noites da reserva (de qualquer tipo: um quarto melhor também serve). */
+function useQuartosLivres(c: Conta | null) {
+  const [disp, setDisp] = useState<Disponibilidade[] | null>(null);
+  useEffect(() => {
+    if (!c || !["confirmada", "em_casa"].includes(c.estado)) return;
+    let vivo = true;
+    const de = c.estado === "em_casa" ? (hojeEmLuanda() > c.entrada ? hojeEmLuanda() : c.entrada) : c.entrada;
+    if (de >= c.saida) return;
+    api.disponibilidade(de, c.saida).then((d) => vivo && setDisp(d)).catch(() => vivo && setDisp([]));
+    return () => { vivo = false; };
+  }, [c]);
+  return disp;
+}
+
+function EscolherCliente({ valor, onMudar, empresa }: { valor: Cliente | null; onMudar: (c: Cliente | null) => void; empresa: boolean }) {
+  const [texto, setTexto] = useState("");
+  const [lista, setLista] = useState<Cliente[]>([]);
+  useEffect(() => {
+    let vivo = true;
+    const t = setTimeout(() => api.clientes(texto).then((l) => vivo && setLista(l.filter((c) => !empresa || !c.consumidor_final))).catch(() => {}), 250);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [texto, empresa]);
+  if (valor) {
+    return (
+      <div className="card flex items-center justify-between gap-3 p-3">
+        <span className="min-w-0"><span className="block truncate font-semibold">{valor.nome}</span>{valor.nif && <span className="text-sm text-muted">NIF {valor.nif}</span>}</span>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => onMudar(null)}>Mudar</button>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-1">
+      <input className="field" placeholder="Procurar cliente do BOSS (nome ou NIF)" aria-label="Procurar cliente" value={texto} onChange={(e) => setTexto(e.target.value)} />
+      <ul className="max-h-48 overflow-y-auto">
+        {lista.map((c) => (
+          <li key={c.id}>
+            <button type="button" className="w-full rounded-lg px-3 py-2 text-left hover:bg-divider" onClick={() => onMudar(c)}>
+              <span className="font-semibold">{c.nome}</span> {c.nif && <span className="text-sm text-muted">NIF {c.nif}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {!empresa && <p className="hint">Sem cliente escolhido, a factura vai para «Consumidor final».</p>}
+    </div>
+  );
+}
+
+function FolhaCaucao({ c, onFeito }: { c: Conta; onFeito: (c: Conta) => void }) {
+  const [valor, setValor] = useState("");
+  const [forma, setForma] = useState<Forma | null>(null);
+  const [cliente, setCliente] = useState<Cliente | null>(null);
+  const a = useAccao();
+  return (
+    <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); const r = await a.fazer(() => api.caucao(c.id, Number(valor.replace(",", ".")), forma!, cliente?.id)); if (r) onFeito(r); }}>
+      <p className="text-sm text-muted">
+        Sai uma Factura de Adiantamento, paga logo com um Recibo. No check-out a caução é abatida na factura da estadia e o que sobrar devolve-se.
+        O IVA arredonda ao cêntimo, por isso a factura pode ficar um cêntimo abaixo do valor que escrever.
+      </p>
+      <div>
+        <label className="field-label" htmlFor="cc-valor">Valor recebido (Kz)</label>
+        <input id="cc-valor" className="field" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder={String(c.total)} required />
+      </div>
+      <div><span className="field-label">Como pagou</span><Escolha nome="Como pagou" valor={forma} onMudar={setForma} opcoes={FORMAS} /></div>
+      <div>
+        <span className="field-label">Em nome de</span>
+        <EscolherCliente valor={cliente} onMudar={setCliente} empresa={false} />
+        <p className="hint">A factura final da estadia vai para o mesmo cliente.</p>
+      </div>
+      <Erro texto={a.erro} />
+      <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado || !forma || !(Number(valor.replace(",", ".")) > 0)}>{a.ocupado ? "A emitir…" : "Receber a caução"}</button>
+    </form>
+  );
+}
+
+function FolhaCheckin({ c, disp, onFeito }: { c: Conta; disp: Disponibilidade[] | null; onFeito: (c: Conta) => void }) {
+  const [quarto, setQuarto] = useState(c.quarto_id ?? "");
+  const [docTipo, setDocTipo] = useState<DocIdent | null>(c.ficha.documento_tipo ?? "bi");
+  const [doc, setDoc] = useState(c.ficha.documento ?? "");
+  const [nac, setNac] = useState(c.ficha.nacionalidade ?? "Angolana");
+  const [nasc, setNasc] = useState(c.ficha.nascimento ?? "");
+  const [morada, setMorada] = useState(c.ficha.morada ?? "");
+  const [porLimpar, setPorLimpar] = useState<string | null>(null);
+  const a = useAccao();
+  const livres = (disp ?? []).flatMap((d) => d.quartos_livres.map((q) => ({ ...q, tipo: d.nome })));
+  const enviar = async (mesmo: boolean) => {
+    setPorLimpar(null);
+    try {
+      const r = await api.checkin(c.id, { quarto_id: quarto || null, documento_tipo: docTipo!, documento: doc, nacionalidade: nac, nascimento: nasc || null, morada: morada || null, mesmo_por_limpar: mesmo });
+      onFeito(r);
+    } catch (err) {
+      if (err instanceof ErroBase && err.codigo === "P0002") setPorLimpar(err.message);
+      else a.setErro(err instanceof Error ? err.message : String(err));
+    }
+  };
+  return (
+    <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); await a.fazer(() => enviar(false)); }}>
+      <div>
+        <label className="field-label" htmlFor="ci-quarto">Quarto</label>
+        <select id="ci-quarto" className="field" value={quarto} onChange={(e) => setQuarto(e.target.value)} required>
+          <option value="">Escolher…</option>
+          {c.quarto_id && <option value={c.quarto_id}>Quarto {c.quarto} (o da reserva)</option>}
+          {livres.filter((q) => q.id !== c.quarto_id).map((q) => <option key={q.id} value={q.id}>Quarto {q.nome} · {q.tipo}</option>)}
+        </select>
+      </div>
+      <div>
+        <span className="field-label">Documento</span>
+        <select className="field" aria-label="Tipo de documento" value={docTipo ?? ""} onChange={(e) => setDocTipo(e.target.value as DocIdent)}>
+          {(Object.keys(DOC_IDENT) as DocIdent[]).map((d) => <option key={d} value={d}>{DOC_IDENT[d]}</option>)}
+        </select>
+        <input className="field mt-2" placeholder="Número do documento" aria-label="Número do documento" value={doc} onChange={(e) => setDoc(e.target.value)} maxLength={40} required />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div><label className="field-label" htmlFor="ci-nac">Nacionalidade</label><input id="ci-nac" className="field" value={nac} onChange={(e) => setNac(e.target.value)} maxLength={60} required /></div>
+        <div><label className="field-label" htmlFor="ci-nasc">Nascimento</label><input id="ci-nasc" type="date" className="field" value={nasc} onChange={(e) => setNasc(e.target.value)} /></div>
+      </div>
+      <div><label className="field-label" htmlFor="ci-morada">Morada (opcional)</label><input id="ci-morada" className="field" value={morada} onChange={(e) => setMorada(e.target.value)} maxLength={300} /></div>
+      {porLimpar && (
+        <div className="rounded-xl bg-accent-soft p-3 text-sm text-accent-text" role="alert">
+          <p className="font-semibold">{porLimpar}</p>
+          <button type="button" className="btn btn-strong btn-sm mt-2" onClick={() => a.fazer(() => enviar(true))}>Fazer o check-in mesmo assim</button>
+        </div>
+      )}
+      <Erro texto={a.erro} />
+      <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado}>{a.ocupado ? "A registar…" : "Fazer o check-in"}</button>
+    </form>
+  );
+}
+
+function FolhaExtra({ c, onFeito }: { c: Conta; onFeito: (c: Conta) => void }) {
+  const [texto, setTexto] = useState("");
+  const [lista, setLista] = useState<ProdutoBoss[] | null>(null);
+  const [qtd, setQtd] = useState("1");
+  const a = useAccao();
+  useEffect(() => {
+    let vivo = true;
+    const t = setTimeout(() => api.produtosExtras(texto).then((l) => vivo && setLista(l)).catch(() => vivo && setLista([])), 200);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [texto]);
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-[1fr_5rem] gap-2">
+        <input className="field" placeholder="Procurar (minibar, lavandaria, transfer…)" aria-label="Procurar produto" value={texto} onChange={(e) => setTexto(e.target.value)} />
+        <input className="field" type="number" min={1} max={1000} aria-label="Quantidade" value={qtd} onChange={(e) => setQtd(e.target.value)} />
+      </div>
+      <Erro texto={a.erro} />
+      {!lista ? <Carregar /> : lista.length === 0 ? <p className="text-sm text-muted">Nenhum produto. Os produtos criam-se no BOSS, em Produtos.</p> : (
+        <ul className="max-h-[50vh] divide-y divide-line overflow-y-auto">
+          {lista.map((p) => (
+            <li key={p.product_id}>
+              <button type="button" disabled={a.ocupado} className="flex w-full items-center justify-between gap-3 py-3 text-left" onClick={async () => { const r = await a.fazer(() => api.contaLancar(c.id, p.product_id, Number(qtd) || 1)); if (r) onFeito(r); }}>
+                <span className="min-w-0"><span className="block truncate font-semibold">{p.nome}</span>{p.categoria && <span className="text-xs text-muted">{p.categoria}</span>}</span>
+                <span className="shrink-0 tabular-nums">{kz(p.preco)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function FolhaCheckout({ c, onFeito }: { c: Conta; onFeito: (c: Conta) => void }) {
+  const [credito, setCredito] = useState(false);
+  const [forma, setForma] = useState<Forma | null>(null);
+  const [cliente, setCliente] = useState<Cliente | null>(null);
+  const a = useAccao();
+  const s = c.se_sair_hoje;
+  const cobrar = !credito && s.por_pagar > 0;
+  const comCaucao = c.caucao > 0;
+  return (
+    <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); const r = await a.fazer(() => api.checkout(c.id, { forma: cobrar ? forma : null, cliente_id: cliente?.id ?? null, a_credito: credito })); if (r) onFeito(r); }}>
+      <div className="divide-y divide-line">
+        <Linha nome={`Estadia (${plural(s.noites, "noite", "noites")}) e extras`} valor={kz(s.total)} />
+        {comCaucao && <Linha nome="Caução já paga" valor={`− ${kz(Math.min(c.caucao, s.total))}`} />}
+        {credito ? <Linha nome="Fica por pagar (empresa)" valor={kz(Math.max(s.total - c.caucao, 0))} forte /> : <Linha nome="A pagar agora" valor={kz(s.por_pagar)} forte />}
+        {s.devolver > 0 && <Linha nome="A devolver ao hóspede" valor={kz(s.devolver)} forte />}
+      </div>
+      <label className="flex items-start gap-3 text-[15px]">
+        <input type="checkbox" className="mt-1 h-5 w-5" checked={credito} onChange={(e) => { setCredito(e.target.checked); setCliente(null); }} />
+        <span>Facturar a crédito <span className="block text-sm text-muted">Uma empresa paga depois: sai uma Factura por pagar.</span></span>
+      </label>
+      {!(comCaucao && c.caucao_cliente) && (
+        <div>
+          <span className="field-label">{credito ? "Empresa que paga" : "Factura em nome de"}</span>
+          <EscolherCliente valor={cliente} onMudar={setCliente} empresa={credito} />
+        </div>
+      )}
+      {comCaucao && c.caucao_cliente && <p className="text-sm text-muted">A factura vai para o mesmo cliente da caução.</p>}
+      {cobrar && <div><span className="field-label">Como pagou</span><Escolha nome="Como pagou" valor={forma} onMudar={setForma} opcoes={FORMAS} /></div>}
+      <p className="text-xs text-muted">
+        {comCaucao || credito ? "Sai uma Factura" + (comCaucao ? ", uma Nota de Crédito que abate a caução" : "") + (cobrar || comCaucao ? " e um Recibo" : "") + "." : "Sai uma Factura-Recibo."} O quarto fica por limpar.
+      </p>
+      <Erro texto={a.erro} />
+      <button type="submit" className="btn btn-strong w-full" disabled={a.ocupado || (cobrar && !forma) || (credito && !cliente && !c.caucao_cliente)}>{a.ocupado ? "A emitir…" : "Fazer o check-out"}</button>
+    </form>
+  );
+}
+
+function Reserva({ eu, id }: { eu: Eu; id: string }) {
+  const { dados: c, erro, recarregar, setDados } = useCarga(() => api.conta(id), [id]);
+  const disp = useQuartosLivres(c);
+  const [folha, setFolha] = useState<null | "caucao" | "checkin" | "extra" | "checkout" | "cancelar" | "recusar" | "saida" | "quarto">(null);
+  const [motivo, setMotivo] = useState("");
+  const [comCaucao, setComCaucao] = useState(false);
+  const [novaSaida, setNovaSaida] = useState("");
+  const [novoQuarto, setNovoQuarto] = useState("");
+  const a = useAccao();
+  if (erro && !c) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
+  if (!c) return <Carregar />;
+  const hoje = hojeEmLuanda();
+  const feito = (r: Conta | null) => { if (r) { setDados(r); setFolha(null); } };
+  const actualizar = async () => { await recarregar(); setFolha(null); };
+  const livres = (disp ?? []).flatMap((d) => d.quartos_livres.map((q) => ({ ...q, tipo: d.nome })));
+  const resultado = c.resultado;
+
+  return (
+    <div className="mx-auto max-w-2xl space-y-5">
+      <Link href="/reservas" className="inline-flex items-center gap-1 text-sm font-semibold text-muted"><ArrowLeft size={15} aria-hidden />Reservas</Link>
+      <div className="card space-y-3 p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="h-title truncate">{c.hospede.nome}</h1>
+            <p className="text-sm text-muted">Reserva n.º {c.numero} · {ORIGEM[c.origem]}</p>
+          </div>
+          <EstadoReservaPill estado={c.estado} />
+        </div>
+        <div className="divide-y divide-line">
+          <Linha nome="Entrada" valor={`${data(c.entrada, true)} · ${eu.hotel?.hora_entrada ?? ""}`} />
+          <Linha nome="Saída" valor={`${data(c.saida, true)} · ${eu.hotel?.hora_saida ?? ""}`} />
+          <Linha nome="Quarto" valor={c.quarto ? `${c.quarto} · ${c.tipo}` : `${c.tipo} · por escolher`} />
+          <Linha nome="Pessoas" valor={`${plural(c.adultos, "adulto", "adultos")}${c.criancas ? ` e ${plural(c.criancas, "criança", "crianças")}` : ""}`} />
+          <Linha nome="Preço" valor={`${kz(c.preco_noite)} × ${c.noites} = ${kz(c.total)}`} />
+          {c.caucao > 0 && <Linha nome="Caução por usar" valor={kz(c.caucao)} />}
+        </div>
+        <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {c.hospede.telefone && <a className="inline-flex items-center gap-1 font-semibold underline" href={`tel:${c.hospede.telefone}`}><Phone size={14} aria-hidden />{c.hospede.telefone}</a>}
+          {c.hospede.email && <a className="inline-flex items-center gap-1 font-semibold underline" href={`mailto:${c.hospede.email}`}><Mail size={14} aria-hidden />{c.hospede.email}</a>}
+        </p>
+        {c.nota && <p className="rounded-lg bg-divider px-3 py-2 text-sm">{c.nota}</p>}
+        {c.motivo && <p className="text-sm text-muted">Motivo: {c.motivo}</p>}
+      </div>
+
+      {resultado && (
+        <div className="card space-y-1 border-success bg-success-soft p-5 text-success" role="status">
+          <p className="font-display text-lg font-bold">Check-out feito</p>
+          <p className="text-[15px]">
+            {resultado.tipo === "FR" ? "Factura-Recibo" : "Factura"} {resultado.factura} · {kz(resultado.total)}.
+            {resultado.caucao_usada > 0 && ` Caução abatida: ${kz(resultado.caucao_usada)}.`}
+            {resultado.pago_agora > 0 && ` Recebido agora: ${kz(resultado.pago_agora)}.`}
+            {resultado.a_credito && ` Fica por pagar: ${kz(resultado.por_pagar)}.`}
+          </p>
+          {resultado.devolver > 0 && <p className="font-bold">Devolva {kz(resultado.devolver)} ao hóspede.</p>}
+        </div>
+      )}
+
+      <Erro texto={a.erro} />
+
+      {c.estado === "pendente" && (
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className="btn btn-ghost" onClick={() => { setMotivo(""); setFolha("recusar"); }}>Recusar</button>
+          <button type="button" className="btn btn-primary" disabled={a.ocupado} onClick={async () => { if (await a.fazer(() => api.reservaConfirmar(c.id))) recarregar(); }}>Confirmar</button>
+        </div>
+      )}
+
+      {c.estado === "confirmada" && (
+        <div className="space-y-2">
+          {c.entrada <= hoje && <button type="button" className="btn btn-primary w-full" onClick={() => setFolha("checkin")}>Fazer o check-in</button>}
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className="btn btn-ghost" onClick={() => { setNovoQuarto(c.quarto_id ?? ""); setFolha("quarto"); }}>{c.quarto ? "Mudar o quarto" : "Escolher o quarto"}</button>
+            <button type="button" className="btn btn-ghost" onClick={() => setFolha("caucao")}>Receber caução</button>
+            <button type="button" className="btn btn-ghost" onClick={() => { setMotivo(""); setComCaucao(false); setFolha("cancelar"); }}>Cancelar</button>
+            {c.entrada <= hoje && <button type="button" className="btn btn-ghost" disabled={a.ocupado} onClick={async () => { if (await a.fazer(() => api.reservaNaoCompareceu(c.id))) recarregar(); }}>Não compareceu</button>}
+          </div>
+        </div>
+      )}
+
+      {c.estado === "em_casa" && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-display text-lg font-bold">Conta do quarto</h2>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFolha("extra")}><Plus size={15} aria-hidden />Lançar</button>
+          </div>
+          <ul className="card divide-y divide-line px-4">
+            {c.linhas.map((l, k) => (
+              <li key={l.id ?? `noites-${k}`} className="flex items-center justify-between gap-3 py-3">
+                <span className="min-w-0 text-[15px]"><span className="block">{l.id ? `${quantidade(l.quantidade)} × ${l.descricao}` : `${l.descricao.split(" (")[0]} · ${plural(l.quantidade, "noite", "noites")}`}</span></span>
+                <span className="flex shrink-0 items-center gap-2 tabular-nums">
+                  {kz(l.total)}
+                  {l.id && eu.papel === "gerente" && (
+                    <button type="button" className="rounded-lg p-1.5 text-muted hover:text-danger" aria-label={`Anular ${l.descricao}`} onClick={async () => {
+                      const m = window.prompt("Motivo da anulação");
+                      if (m) feito(await a.fazer(() => api.contaAnular(l.id!, m)));
+                    }}><Trash2 size={16} /></button>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="card divide-y divide-line px-4 py-1">
+            <Linha nome={`Se sair hoje (${plural(c.se_sair_hoje.noites, "noite", "noites")})`} valor={kz(c.se_sair_hoje.total)} />
+            {c.caucao > 0 && <Linha nome="Caução" valor={`− ${kz(c.caucao)}`} />}
+            <Linha nome="A pagar" valor={kz(c.se_sair_hoje.por_pagar)} forte />
+          </div>
+          <button type="button" className="btn btn-strong w-full" onClick={() => setFolha("checkout")}>Fazer o check-out</button>
+          <div className="grid grid-cols-3 gap-2">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setNovaSaida(c.saida); setFolha("saida"); }}>Mudar a saída</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setNovoQuarto(""); setFolha("quarto"); }}>Mudar de quarto</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFolha("caucao")}>Caução</button>
+          </div>
+        </section>
+      )}
+
+      {c.documentos.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="font-display text-lg font-bold">Documentos no BOSS</h2>
+          <ul className="card divide-y divide-line px-4">
+            {c.documentos.map((d) => (
+              <li key={d.numero} className="flex justify-between gap-3 py-3 text-[15px]">
+                <span className="min-w-0"><span className="block truncate font-semibold">{d.numero}</span><span className="text-sm text-muted">{DOCUMENTO[d.papel]}{d.forma ? ` · ${FORMA[d.forma]}` : ""}</span></span>
+                <span className="shrink-0 tabular-nums">{kz(d.total)}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted">Estes documentos estão na Facturação do BOSS, de onde se imprimem e enviam.</p>
+        </section>
+      )}
+
+      <Folha aberta={folha === "caucao"} titulo="Receber caução" onFechar={() => setFolha(null)}><FolhaCaucao c={c} onFeito={feito} /></Folha>
+      <Folha aberta={folha === "checkin"} titulo="Check-in" onFechar={() => setFolha(null)}><FolhaCheckin c={c} disp={disp} onFeito={feito} /></Folha>
+      <Folha aberta={folha === "extra"} titulo="Lançar na conta" onFechar={() => setFolha(null)}><FolhaExtra c={c} onFeito={feito} /></Folha>
+      <Folha aberta={folha === "checkout"} titulo="Check-out" onFechar={() => setFolha(null)}><FolhaCheckout c={c} onFeito={feito} /></Folha>
+      <Folha aberta={folha === "quarto"} titulo={c.estado === "em_casa" ? "Mudar de quarto" : "Quarto da reserva"} onFechar={() => setFolha(null)}>
+        <form className="space-y-3" onSubmit={async (e) => {
+          e.preventDefault();
+          if (c.estado === "em_casa") feito(await a.fazer(() => api.estadiaQuarto(c.id, novoQuarto)));
+          else if (await a.fazer(() => api.reservaQuarto(c.id, novoQuarto || null))) await actualizar();
+        }}>
+          <select className="field" aria-label="Quarto" value={novoQuarto} onChange={(e) => setNovoQuarto(e.target.value)}>
+            <option value="">{c.estado === "em_casa" ? "Escolher…" : "Sem quarto (escolher depois)"}</option>
+            {livres.map((q) => <option key={q.id} value={q.id}>Quarto {q.nome} · {q.tipo}</option>)}
+          </select>
+          {disp && livres.length === 0 && <p className="text-sm text-muted">Não há outros quartos livres nessas noites.</p>}
+          <Erro texto={a.erro} />
+          <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado || (c.estado === "em_casa" && !novoQuarto)}>Guardar</button>
+        </form>
+      </Folha>
+      <Folha aberta={folha === "saida"} titulo="Mudar a data de saída" onFechar={() => setFolha(null)}>
+        <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); feito(await a.fazer(() => api.estadiaSaida(c.id, novaSaida))); }}>
+          <input type="date" className="field" aria-label="Nova saída" min={somaDias(hoje, 1)} value={novaSaida} onChange={(e) => setNovaSaida(e.target.value)} required />
+          <p className="hint">Para prolongar, a base confirma que o quarto continua livre nessas noites.</p>
+          <Erro texto={a.erro} />
+          <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado}>Guardar</button>
+        </form>
+      </Folha>
+      <Folha aberta={folha === "cancelar"} titulo="Cancelar a reserva" onFechar={() => setFolha(null)}>
+        <form className="space-y-3" onSubmit={async (e) => {
+          e.preventDefault();
+          try {
+            await api.reservaCancelar(c.id, motivo || null, null);
+            await actualizar();
+          } catch (err) {
+            if (err instanceof ErroBase && err.codigo === "P0003") setComCaucao(true);
+            else a.setErro(err instanceof Error ? err.message : String(err));
+          }
+        }}>
+          <textarea className="field" rows={2} maxLength={300} placeholder="Motivo (opcional)" aria-label="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+          {comCaucao || c.caucao > 0 ? (
+            <div className="space-y-2">
+              <p className="text-sm">Esta reserva tem {kz(c.caucao)} de caução. O que faz com ela?</p>
+              <button type="button" className="btn btn-danger w-full" disabled={a.ocupado} onClick={async () => { if (await a.fazer(() => api.reservaCancelar(c.id, motivo || null, "devolver"))) await actualizar(); }}>Cancelar e devolver a caução</button>
+              <button type="button" className="btn btn-ghost w-full" disabled={a.ocupado} onClick={async () => { if (await a.fazer(() => api.reservaCancelar(c.id, motivo || null, "manter"))) await actualizar(); }}>Cancelar e manter a caução</button>
+              <p className="hint">Manter: a Factura de Adiantamento fica no BOSS, para a regularizar depois na Facturação.</p>
+            </div>
+          ) : (
+            <button type="submit" className="btn btn-danger w-full" disabled={a.ocupado}>Cancelar a reserva</button>
+          )}
+          <Erro texto={a.erro} />
+        </form>
+      </Folha>
+      <Folha aberta={folha === "recusar"} titulo="Recusar o pedido" onFechar={() => setFolha(null)}>
+        <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); if (await a.fazer(() => api.reservaRecusar(c.id, motivo))) await actualizar(); }}>
+          <textarea className="field" rows={3} maxLength={300} placeholder="Motivo (vai no email ao hóspede)" aria-label="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+          <Erro texto={a.erro} />
+          <button type="submit" className="btn btn-danger w-full" disabled={a.ocupado}>Recusar</button>
+        </form>
+      </Folha>
+    </div>
+  );
+}
+
+export function PaginaReserva() {
+  const id = useSearchParams().get("r") ?? "";
+  return <Moldura papeis={["gerente", "recepcao"]}>{(eu) => <Reserva key={id} eu={eu} id={id} />}</Moldura>;
+}

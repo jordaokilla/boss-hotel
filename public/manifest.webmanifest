@@ -1,0 +1,20 @@
+{
+  "name": "BOSS Hotel",
+  "short_name": "BOSS Hotel",
+  "description": "Reservas, mapa de quartos, check-in, conta do quarto, check-out e limpeza, ligados à facturação do BOSS.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "pt-AO",
+  "dir": "ltr",
+  "background_color": "#f4f3ef",
+  "theme_color": "#f4f3ef",
+  "categories": ["business", "travel"],
+  "icons": [
+    { "src": "/icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icone-mascara-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

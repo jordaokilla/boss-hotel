@@ -1,0 +1,298 @@
+"use client";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Mail, Phone, Plus, Search } from "lucide-react";
+import { api } from "@/lib/api";
+import { ORIGEM, data, hojeEmLuanda, kz, noites, plural, somaDias } from "@/lib/formato";
+import type { Disponibilidade, Hospede, Origem, Reserva } from "@/lib/tipos";
+import { Carregar, Moldura } from "@/components/Moldura";
+import { Folha } from "@/components/Folha";
+import { Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
+
+export function LinhaReserva({ r }: { r: Reserva }) {
+  return (
+    <Link href={`/reserva?r=${r.id}`} className="card flex items-center justify-between gap-3 p-3.5 hover:border-muted">
+      <span className="min-w-0">
+        <span className="block truncate text-[15px] font-semibold">{r.hospede.nome}</span>
+        <span className="block truncate text-sm text-muted">
+          n.º {r.numero} · {data(r.entrada)} a {data(r.saida)} · {r.tipo}{r.quarto ? ` · quarto ${r.quarto}` : ""}
+        </span>
+      </span>
+      <EstadoReservaPill estado={r.estado} />
+    </Link>
+  );
+}
+
+/** Nova reserva: datas e pessoas → tipo de quarto livre (e o quarto, se já se souber) → hóspede. */
+export function NovaReserva({ inicial, onFeita }: { inicial: { tipo?: string; quarto?: string; entrada?: string }; onFeita: (r: Reserva) => void }) {
+  const hoje = hojeEmLuanda();
+  const [entrada, setEntrada] = useState(inicial.entrada ?? hoje);
+  const [saida, setSaida] = useState(somaDias(inicial.entrada ?? hoje, 1));
+  const [adultos, setAdultos] = useState("2");
+  const [criancas, setCriancas] = useState("0");
+  const [tipo, setTipo] = useState<string | null>(inicial.tipo ?? null);
+  const [quarto, setQuarto] = useState<string | null>(inicial.quarto ?? null);
+  const [disp, setDisp] = useState<Disponibilidade[] | null>(null);
+  const [erroDisp, setErroDisp] = useState<string | null>(null);
+  const [procura, setProcura] = useState("");
+  const [encontrados, setEncontrados] = useState<Hospede[]>([]);
+  const [hospede, setHospede] = useState<Hospede | null>(null);
+  const [nome, setNome] = useState("");
+  const [telefone, setTelefone] = useState("");
+  const [email, setEmail] = useState("");
+  const [origem, setOrigem] = useState<Origem>("balcao");
+  const [nota, setNota] = useState("");
+  const { ocupado, erro, fazer } = useAccao();
+
+  const datasOk = entrada && saida && saida > entrada;
+  useEffect(() => {
+    if (!datasOk) return;
+    let vivo = true;
+    api.disponibilidade(entrada, saida)
+      .then((d) => { if (vivo) { setDisp(d); setErroDisp(null); } })
+      .catch((e) => { if (vivo) setErroDisp(e.message); });
+    return () => { vivo = false; };
+  }, [entrada, saida, datasOk]);
+
+  useEffect(() => {
+    if (procura.trim().length < 2) return;
+    let vivo = true;
+    const t = setTimeout(() => api.hospedes(procura).then((h) => vivo && setEncontrados(h)).catch(() => {}), 250);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [procura]);
+
+  const escolhido = disp?.find((d) => d.tipo_id === tipo) ?? null;
+  const pessoas = (Number(adultos) || 0) + (Number(criancas) || 0);
+
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!tipo) return;
+        const r = await fazer(() => api.reservaGuardar({
+          tipo_id: tipo, quarto_id: quarto, entrada, saida, adultos: Number(adultos) || 1, criancas: Number(criancas) || 0,
+          hospede_id: hospede?.id ?? null, nome, telefone, email, origem, nota: nota || null,
+        }));
+        if (r) onFeita(r);
+      }}
+    >
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className="field-label" htmlFor="n-entrada">Entrada</label>
+          <input id="n-entrada" type="date" className="field" min={hoje} value={entrada} onChange={(e) => { setEntrada(e.target.value); if (saida <= e.target.value) setSaida(somaDias(e.target.value, 1)); }} required />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="n-saida">Saída</label>
+          <input id="n-saida" type="date" className="field" min={somaDias(entrada || hoje, 1)} value={saida} onChange={(e) => setSaida(e.target.value)} required />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="n-adultos">Adultos</label>
+          <input id="n-adultos" type="number" className="field" min={1} max={20} value={adultos} onChange={(e) => setAdultos(e.target.value)} required />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="n-criancas">Crianças</label>
+          <input id="n-criancas" type="number" className="field" min={0} max={20} value={criancas} onChange={(e) => setCriancas(e.target.value)} />
+        </div>
+      </div>
+      {datasOk && <p className="text-sm text-muted">{plural(noites(entrada, saida), "noite", "noites")}</p>}
+
+      <fieldset className="space-y-2">
+        <legend className="field-label">Tipo de quarto</legend>
+        {erroDisp && <Erro texto={erroDisp} />}
+        {!disp ? <p className="text-sm text-muted">A ver o que está livre…</p> : disp.length === 0 ? (
+          <p className="text-sm text-muted">Ainda não há tipos de quarto. Crie-os em Gestão.</p>
+        ) : disp.map((d) => {
+          const cabe = pessoas <= d.capacidade;
+          const pode = d.livres > 0 && cabe;
+          return (
+            <button
+              key={d.tipo_id}
+              type="button"
+              disabled={!pode}
+              aria-pressed={tipo === d.tipo_id}
+              onClick={() => { setTipo(d.tipo_id); if (!d.quartos_livres.some((q) => q.id === quarto)) setQuarto(null); }}
+              className={`card flex w-full items-center justify-between gap-3 p-3 text-left disabled:opacity-50 ${tipo === d.tipo_id ? "border-strong ring-2 ring-strong" : ""}`}
+            >
+              <span>
+                <span className="block font-semibold">{d.nome}</span>
+                <span className="block text-sm text-muted">
+                  {!cabe ? `Leva até ${d.capacidade} pessoas` : d.livres > 0 ? `${plural(d.livres, "livre", "livres")} · ${kz(d.preco_noite)} a noite` : "Cheio nessas noites"}
+                </span>
+              </span>
+              {pode && <span className="font-display font-bold tabular-nums">{kz(d.total)}</span>}
+            </button>
+          );
+        })}
+      </fieldset>
+
+      {escolhido && escolhido.quartos_livres.length > 0 && (
+        <div>
+          <label className="field-label" htmlFor="n-quarto">Quarto</label>
+          <select id="n-quarto" className="field" value={quarto ?? ""} onChange={(e) => setQuarto(e.target.value || null)}>
+            <option value="">Escolher depois (até ao check-in)</option>
+            {escolhido.quartos_livres.map((q) => <option key={q.id} value={q.id}>Quarto {q.nome}{q.piso ? ` · piso ${q.piso}` : ""}</option>)}
+          </select>
+        </div>
+      )}
+
+      <fieldset className="space-y-2">
+        <legend className="field-label">Hóspede</legend>
+        {hospede ? (
+          <div className="card flex items-center justify-between gap-3 p-3">
+            <span className="min-w-0">
+              <span className="block truncate font-semibold">{hospede.nome}</span>
+              <span className="block truncate text-sm text-muted">{[hospede.telefone, hospede.email].filter(Boolean).join(" · ")}</span>
+            </span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setHospede(null)}>Mudar</button>
+          </div>
+        ) : (
+          <>
+            <div className="relative">
+              <Search size={16} aria-hidden className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
+              <input className="field pl-9" placeholder="Procurar hóspede (nome, telefone, documento)" aria-label="Procurar hóspede" value={procura} onChange={(e) => setProcura(e.target.value)} />
+            </div>
+            {procura.trim().length >= 2 && encontrados.length > 0 && (
+              <ul className="space-y-1">
+                {encontrados.map((h) => (
+                  <li key={h.id}>
+                    <button type="button" className="w-full rounded-lg px-3 py-2 text-left hover:bg-divider" onClick={() => { setHospede(h); setProcura(""); setEncontrados([]); }}>
+                      <span className="font-semibold">{h.nome}</span> <span className="text-sm text-muted">{h.telefone ?? h.email ?? ""}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="text-xs text-muted">Ou escreva os dados de um hóspede novo:</p>
+            <input className="field" placeholder="Nome completo" aria-label="Nome do hóspede" value={nome} onChange={(e) => setNome(e.target.value)} maxLength={120} />
+            <div className="grid grid-cols-2 gap-2">
+              <input className="field" type="tel" inputMode="tel" placeholder="Telefone" aria-label="Telefone" value={telefone} onChange={(e) => setTelefone(e.target.value)} maxLength={40} />
+              <input className="field" type="email" placeholder="Email" aria-label="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </div>
+          </>
+        )}
+      </fieldset>
+
+      <div>
+        <span className="field-label">Como reservou</span>
+        <Escolha nome="Como reservou" valor={origem} onMudar={setOrigem} opcoes={(["balcao", "telefone", "email"] as Origem[]).map((o) => ({ v: o, nome: ORIGEM[o] }))} />
+      </div>
+      <div>
+        <label className="field-label" htmlFor="n-nota">Nota (opcional)</label>
+        <textarea id="n-nota" className="field" rows={2} maxLength={600} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Chega tarde, cama extra, aniversário…" />
+      </div>
+      <Erro texto={erro} />
+      <button type="submit" className="btn btn-primary w-full" disabled={ocupado || !tipo || !datasOk || (!hospede && !nome.trim())}>
+        {ocupado ? "A reservar…" : escolhido ? `Reservar · ${kz(escolhido.total)}` : "Reservar"}
+      </button>
+    </form>
+  );
+}
+
+function PedidosOnline() {
+  const { dados, erro, recarregar } = useCarga(() => api.pedidosOnline(), []);
+  const [recusar, setRecusar] = useState<Reserva | null>(null);
+  const [motivo, setMotivo] = useState("");
+  const accao = useAccao();
+  if (erro && !dados) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
+  if (!dados) return <Carregar />;
+  if (dados.length === 0) return <p className="text-sm text-muted">Não há pedidos online por responder.</p>;
+  return (
+    <>
+      <Erro texto={accao.erro} />
+      <ul className="space-y-3">
+        {dados.map((r) => (
+          <li key={r.id} className="card space-y-3 p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="truncate text-[15px] font-semibold">{r.hospede.nome}</p>
+                <p className="text-sm text-muted">n.º {r.numero} · pedido a {data(r.criado_em.slice(0, 10))}</p>
+              </div>
+              <span className="font-display font-bold tabular-nums">{kz(r.total)}</span>
+            </div>
+            <p className="text-sm">
+              {data(r.entrada, true)} a {data(r.saida, true)} · {plural(r.noites, "noite", "noites")} · {r.tipo} · {plural(r.adultos, "adulto", "adultos")}{r.criancas > 0 && ` e ${plural(r.criancas, "criança", "crianças")}`}
+            </p>
+            <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              {r.hospede.telefone && <a className="inline-flex items-center gap-1 font-semibold underline" href={`tel:${r.hospede.telefone}`}><Phone size={14} aria-hidden />{r.hospede.telefone}</a>}
+              {r.hospede.email && <a className="inline-flex items-center gap-1 font-semibold underline" href={`mailto:${r.hospede.email}`}><Mail size={14} aria-hidden />{r.hospede.email}</a>}
+            </p>
+            {r.nota && <p className="rounded-lg bg-divider px-3 py-2 text-sm">«{r.nota}»</p>}
+            <p className={`text-sm font-semibold ${(r.livres ?? 0) > 0 ? "text-success" : "text-danger"}`}>
+              {(r.livres ?? 0) > 0 ? `Há ${plural(r.livres ?? 0, "quarto livre", "quartos livres")} deste tipo nessas noites.` : "Já não há quartos deste tipo livres nessas noites."}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" className="btn btn-ghost" disabled={accao.ocupado} onClick={() => { setRecusar(r); setMotivo(""); }}>Recusar</button>
+              <button type="button" className="btn btn-primary" disabled={accao.ocupado || (r.livres ?? 0) <= 0} onClick={async () => { if (await accao.fazer(() => api.reservaConfirmar(r.id))) recarregar(); }}>
+                Confirmar
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted">Ao confirmar ou recusar, o hóspede recebe um email.</p>
+      <Folha aberta={!!recusar} titulo="Recusar o pedido" onFechar={() => setRecusar(null)}>
+        <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); if (recusar && await accao.fazer(() => api.reservaRecusar(recusar.id, motivo))) { setRecusar(null); recarregar(); } }}>
+          <p className="text-sm text-muted">O motivo vai no email ao hóspede (por exemplo, «não temos quartos nessas datas»).</p>
+          <textarea className="field" rows={3} maxLength={300} value={motivo} onChange={(e) => setMotivo(e.target.value)} aria-label="Motivo" />
+          <Erro texto={accao.erro} />
+          <button type="submit" className="btn btn-danger w-full" disabled={accao.ocupado}>Recusar o pedido</button>
+        </form>
+      </Folha>
+    </>
+  );
+}
+
+function Lista() {
+  const hoje = hojeEmLuanda();
+  const [texto, setTexto] = useState("");
+  const [busca, setBusca] = useState("");
+  useEffect(() => { const t = setTimeout(() => setBusca(texto.trim()), 300); return () => clearTimeout(t); }, [texto]);
+  const { dados, erro, recarregar } = useCarga(
+    () => busca ? api.reservas(somaDias(hoje, -365), somaDias(hoje, 365), null, busca) : api.reservas(hoje, somaDias(hoje, 60), ["confirmada", "em_casa"]),
+    [busca, hoje],
+  );
+  return (
+    <div className="space-y-3">
+      <div className="relative">
+        <Search size={16} aria-hidden className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
+        <input className="field pl-9" placeholder="Procurar por nome, telefone ou número" aria-label="Procurar reserva" value={texto} onChange={(e) => setTexto(e.target.value)} />
+      </div>
+      {!busca && <p className="text-sm text-muted">Reservas confirmadas e hóspedes em casa, nos próximos 60 dias.</p>}
+      {erro && !dados ? <ErroDeCarga erro={erro} onTentar={recarregar} /> : !dados ? <Carregar /> : dados.length === 0 ? (
+        <p className="text-sm text-muted">{busca ? "Nenhuma reserva encontrada." : "Não há reservas nos próximos 60 dias."}</p>
+      ) : (
+        <ul className="space-y-2">{dados.map((r) => <li key={r.id}><LinhaReserva r={r} /></li>)}</ul>
+      )}
+    </div>
+  );
+}
+
+function Reservas() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const [aba, setAba] = useState<"lista" | "online">(params.get("aba") === "online" ? "online" : "lista");
+  const nova = params.get("nova") === "1";
+  const inicial = { tipo: params.get("tipo") ?? undefined, quarto: params.get("quarto") ?? undefined, entrada: params.get("entrada") ?? undefined };
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="h-title">Reservas</h1>
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => router.replace("/reservas?nova=1")}><Plus size={15} aria-hidden />Nova reserva</button>
+      </div>
+      <div className="flex gap-1.5" role="tablist">
+        <button type="button" role="tab" aria-selected={aba === "lista"} className={`tab ${aba === "lista" ? "tab-on" : ""}`} onClick={() => setAba("lista")}>Reservas</button>
+        <button type="button" role="tab" aria-selected={aba === "online"} className={`tab ${aba === "online" ? "tab-on" : ""}`} onClick={() => setAba("online")}>Pedidos online</button>
+      </div>
+      {aba === "lista" ? <Lista /> : <PedidosOnline />}
+      <Folha aberta={nova} titulo="Nova reserva" onFechar={() => router.replace("/reservas")}>
+        <NovaReserva key={params.toString()} inicial={inicial} onFeita={(r) => router.replace(`/reserva?r=${r.id}`)} />
+      </Folha>
+    </div>
+  );
+}
+
+export function PaginaReservas() {
+  return <Moldura papeis={["gerente", "recepcao"]}>{() => <Reservas />}</Moldura>;
+}

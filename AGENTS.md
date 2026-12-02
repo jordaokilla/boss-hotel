@@ -1,0 +1,26 @@
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+## BOSS Hotel
+
+- Aplicação do módulo BOSS Hotel, em `hotel.boss.ao`. Segue a aplicação do restaurante (`boss-restaurante`): os mesmos
+  estilos (`app/globals.css`), a mesma `Moldura`, a mesma `Folha`, os mesmos estabelecimentos (`lib/casas.ts`).
+- Os dados vêm só das funções do esquema `hotel` (`lib/api.ts`; formas em `lib/tipos.ts`). As migrações estão no
+  repositório `appbossao` (`supabase/migrations/*_hotel*.sql`). Nenhuma tabela se lê directamente.
+- Papéis: gerente (o dono e os gestores da empresa são sempre gerentes), recepção e limpeza. A limpeza nunca vê preços
+  nem hóspedes: um ecrã nunca mostra mais do que a função devolve.
+- Facturação: a caução é uma Factura de Adiantamento; o check-out emite Factura-Recibo (sem caução) ou Factura + Nota de
+  Crédito sobre a caução + Recibo, tudo na base, pelo caminho de facturação do BOSS. Os documentos ficam na Facturação
+  do BOSS.
+- Reserva online: `/reservar/<código>` (sem login) e o mesmo formulário dentro do website do hotel com
+  `/incorporar.js`. O Progressier nunca aparece nessas páginas.
+- Português de Angola formal, com palavras simples.
+- As provas da base correm em `base-de-testes/provas_*.mjs`, contra a base de testes (`01c_facturacao_credito.sql`
+  traz para lá as regras de recibos e notas de crédito da produção).
