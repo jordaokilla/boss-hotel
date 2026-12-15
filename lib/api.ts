@@ -2,7 +2,7 @@
 import { supabase, supabasePublico } from "./supabase";
 import type {
   Cliente, Conta, Disponibilidade, DisponibilidadePublica, Eu, Fecho, FechoGuardado, Forma, Hospede, HotelPublico, Mapa,
-  MembroEquipa, Origem, Painel, Papel, PedidoFeito, ProdutoBoss, Quarto, QuartoLimpeza, Reserva, TipoQuarto, Limpeza, DocIdent,
+  MembroEquipa, Origem, Painel, Papel, PedidoFeito, ProdutoBoss, Quarto, QuartoHoras, QuartoLimpeza, Reserva, TipoQuarto, Limpeza, DocIdent,
 } from "./tipos";
 
 /** Mensagem para a pessoa: a da base (já em português) ou uma genérica quando a falha é de rede. */
@@ -64,6 +64,20 @@ export interface DadosFicha {
   mesmo_por_limpar?: boolean;
 }
 
+export interface DadosHoras {
+  quarto_id: string;
+  horas: number;
+  hospede_id?: string | null;
+  nome?: string;
+  telefone?: string;
+  adultos: number;
+  documento_tipo?: DocIdent | null;
+  documento?: string | null;
+  nacionalidade?: string | null;
+  nota?: string | null;
+  mesmo_por_limpar?: boolean;
+}
+
 /**
  * Todas as leituras e escritas passam por funções do esquema `hotel`, que conferem o papel de quem chama.
  * Nenhuma tabela se lê directamente.
@@ -74,7 +88,7 @@ export const api = {
   activar: (nome: string) => rpc<Eu>("activar", { p_nome: nome }),
   /** Só na empresa de demonstração: volta a pôr os hóspedes, as reservas e os quartos de exemplo. */
   demoRepor: () => rpc<Eu>("demo_repor"),
-  definicoesGuardar: (p: Partial<{ nome: string; hora_entrada: string; hora_saida: string; largura_talao: 58 | 80; reservas_online: boolean; codigo_publico: string; telefone: string; email_reservas: string; morada: string }>) =>
+  definicoesGuardar: (p: Partial<{ nome: string; hora_entrada: string; hora_saida: string; largura_talao: 58 | 80; reservas_online: boolean; aluguer_horas: boolean; codigo_publico: string; telefone: string; email_reservas: string; morada: string }>) =>
     rpc<Eu>("definicoes_guardar", { p }),
 
   // --- equipa
@@ -86,6 +100,9 @@ export const api = {
   tipos: () => rpc<TipoQuarto[]>("tipos"),
   tipoGuardar: (d: { id: string | null; product: string; nome: string; descricao?: string | null; capacidade: number; visivel_online: boolean; activo: boolean }) =>
     rpc<TipoQuarto[]>("tipo_guardar", { p_tipo: d.id, p_product: d.product, p_nome: d.nome, p_descricao: d.descricao ?? null, p_capacidade: d.capacidade, p_visivel_online: d.visivel_online, p_activo: d.activo }),
+  /** Preço por hora (com IVA) e mínimo de horas de um tipo; sem preço, o tipo não se aluga por horas. */
+  tipoHoras: (tipo: string, precoHora: number | null, horasMinimas: number) =>
+    rpc<TipoQuarto[]>("tipo_horas", { p_tipo: tipo, p_preco_hora: precoHora, p_horas_minimas: horasMinimas }),
   quartos: () => rpc<Quarto[]>("quartos"),
   quartoGuardar: (d: { id: string | null; tipo: string; nome: string; piso?: string | null; nota?: string | null; activo: boolean }) =>
     rpc<Quarto[]>("quarto_guardar", { p_quarto: d.id, p_tipo: d.tipo, p_nome: d.nome, p_piso: d.piso ?? null, p_nota: d.nota ?? null, p_activo: d.activo }),
@@ -119,6 +136,11 @@ export const api = {
   contaLancar: (reserva: string, produto: string, quantidade: number) => rpc<Conta>("conta_lancar", { p_reserva: reserva, p_product: produto, p_quantidade: quantidade }),
   contaAnular: (linha: string, motivo: string) => rpc<Conta>("conta_anular", { p_linha: linha, p_motivo: motivo }),
   clientes: (texto?: string) => rpc<Cliente[]>("clientes", { p_texto: texto ?? null }),
+  // --- aluguer por horas
+  horasQuartos: () => rpc<QuartoHoras[]>("horas_quartos"),
+  /** A base pede confirmação (código P0002) quando o quarto ainda está por limpar. */
+  horasAlugar: (p: DadosHoras) => rpc<Conta>("horas_alugar", { p }),
+  horasProlongar: (reserva: string, horas: number) => rpc<Conta>("horas_prolongar", { p_reserva: reserva, p_horas: horas }),
   checkout: (reserva: string, p: { forma?: Forma | null; cliente_id?: string | null; a_credito?: boolean }) => rpc<Conta>("checkout", { p_reserva: reserva, p }),
 
   // --- o dia

@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mensagem } from "@/lib/api";
-import { ESTADO_RESERVA, LIMPEZA } from "@/lib/formato";
-import type { EstadoReserva, Limpeza } from "@/lib/tipos";
+import { Clock } from "lucide-react";
+import { ESTADO_RESERVA, LIMPEZA, hora } from "@/lib/formato";
+import type { EstadoReserva, Limpeza, Relogio } from "@/lib/tipos";
 
 /** Faixa de erro de uma acção. */
 export function Erro({ texto }: { texto: string | null | undefined }) {
@@ -111,4 +112,59 @@ export function Escolha<T extends string>({ valor, opcoes, onMudar, nome }: { va
       ))}
     </div>
   );
+}
+
+/** A hora de agora, que se actualiza sozinha (para os relógios das estadias por horas). */
+export function useAgora(intervalo = 20000): number {
+  const [agora, setAgora] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setAgora(Date.now()), intervalo);
+    return () => clearInterval(t);
+  }, [intervalo]);
+  return agora;
+}
+
+/** Volta a carregar de tempos a tempos (o painel e o mapa, por causa dos alugueres por horas). */
+export function useRecarregarSempre(recarregar: () => void, ligado: boolean, intervalo = 60000) {
+  useEffect(() => {
+    if (!ligado) return;
+    const t = setInterval(() => document.visibilityState === "visible" && recarregar(), intervalo);
+    return () => clearInterval(t);
+  }, [recarregar, ligado, intervalo]);
+}
+
+/** O estado do relógio calculado aqui (a base também o diz, mas o ecrã fica aberto e o tempo passa). */
+export function relogioDe(fim: string, agora: number): { estado: Relogio; minutos: number } {
+  const minutos = Math.floor((Date.parse(fim) - agora) / 60000);
+  const estado: Relogio = minutos >= 10 ? "a_decorrer" : minutos >= 0 ? "a_terminar" : minutos > -10 ? "terminado" : "excedido";
+  return { estado, minutos };
+}
+
+function duracao(min: number): string {
+  const m = Math.abs(min);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60), r = m % 60;
+  return r ? `${h} h ${r} min` : `${h} h`;
+}
+
+const COR_RELOGIO: Record<Relogio, string> = {
+  a_decorrer: "bg-success-soft text-success",
+  a_terminar: "bg-accent-soft text-accent-text",
+  terminado: "bg-danger-soft text-danger",
+  excedido: "bg-danger-soft text-danger ring-1 ring-danger",
+};
+
+/** «Faltam 45 min», «Termina em 8 min», «Tempo esgotado», «Excedido há 15 min» (sempre com o ícone do relógio). */
+export function RelogioPill({ fim, agora }: { fim: string; agora: number }) {
+  const { estado, minutos } = relogioDe(fim, agora);
+  const texto = estado === "a_decorrer" ? `Faltam ${duracao(minutos)}`
+    : estado === "a_terminar" ? `Termina em ${Math.max(minutos, 1)} min`
+    : estado === "terminado" ? "Tempo esgotado"
+    : `Excedido há ${duracao(minutos)}`;
+  return <span className={`pill inline-flex items-center gap-1 ${COR_RELOGIO[estado]}`}><Clock size={12} aria-hidden />{texto}</span>;
+}
+
+/** «14h05 às 17h05». */
+export function intervaloHoras(inicio: string, fim: string): string {
+  return `${hora(inicio)} às ${hora(fim)}`;
 }

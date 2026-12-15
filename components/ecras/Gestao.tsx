@@ -39,6 +39,30 @@ function DadosDoHotel({ eu }: { eu: Eu }) {
   );
 }
 
+/** A opção «Permitir aluguer por horas» (desligada por omissão). Os preços por hora ficam em cada tipo de quarto. */
+function AluguerHoras({ eu }: { eu: Eu }) {
+  const { recarregar } = useSessao();
+  const a = useAccao();
+  const ligado = !!eu.hotel?.aluguer_horas;
+  return (
+    <div className="card max-w-xl space-y-3 p-5">
+      <label className="flex items-start gap-3 text-[15px]">
+        <input type="checkbox" className="mt-1 h-5 w-5" checked={ligado} disabled={a.ocupado}
+          onChange={async (e) => { const v = e.target.checked; if (await a.fazer(() => api.definicoesGuardar({ aluguer_horas: v }))) await recarregar(); }} />
+        <span>
+          <span className="font-semibold">Permitir aluguer por horas</span>
+          <span className="block text-sm text-muted">
+            A recepção passa a poder alugar um quarto livre por algumas horas, em Hoje e no Mapa. A recepção e quem gere recebem um aviso
+            10 minutos antes do fim, na hora e 10 minutos depois, se o quarto ainda estiver ocupado. O hóspede nunca recebe mensagens.
+          </span>
+        </span>
+      </label>
+      {ligado && <p className="text-sm">Ponha o preço por hora em cada tipo de quarto, em <a className="font-semibold underline" href="/gestao?aba=quartos">Quartos</a>. Um tipo sem preço por hora não se aluga por horas.</p>}
+      <Erro texto={a.erro} />
+    </div>
+  );
+}
+
 function ReporDemonstracao() {
   const { recarregar } = useSessao();
   const [feito, setFeito] = useState(false);
@@ -121,13 +145,21 @@ function ReservaOnline({ eu }: { eu: Eu }) {
   );
 }
 
-function FormTipo({ tipo, onFeito }: { tipo: TipoQuarto | null; onFeito: (l: TipoQuarto[]) => void }) {
+function FormTipo({ tipo, onFeito, porHoras }: { tipo: TipoQuarto | null; onFeito: (l: TipoQuarto[]) => void; porHoras: boolean }) {
   const produtos = useCarga(() => api.produtosBoss(), []);
-  const [f, setF] = useState({ nome: tipo?.nome ?? "", descricao: tipo?.descricao ?? "", capacidade: String(tipo?.capacidade ?? 2), product: tipo?.product_id ?? "", visivel_online: tipo?.visivel_online ?? true, activo: tipo?.activo ?? true });
+  const [f, setF] = useState({ nome: tipo?.nome ?? "", descricao: tipo?.descricao ?? "", capacidade: String(tipo?.capacidade ?? 2), product: tipo?.product_id ?? "", visivel_online: tipo?.visivel_online ?? true, activo: tipo?.activo ?? true, preco_hora: tipo?.preco_hora != null ? String(tipo.preco_hora) : "", horas_minimas: String(tipo?.horas_minimas ?? 1) });
   const a = useAccao();
   const lista: ProdutoBoss[] = produtos.dados ?? [];
+  const guardar = async () => {
+    let r = await api.tipoGuardar({ id: tipo?.id ?? null, product: f.product, nome: f.nome, descricao: f.descricao, capacidade: Number(f.capacidade), visivel_online: f.visivel_online, activo: f.activo });
+    const id = tipo?.id ?? r.find((t) => t.nome.toLowerCase() === f.nome.trim().toLowerCase())?.id;
+    const preco = f.preco_hora.trim() === "" ? null : Number(f.preco_hora.replace(",", "."));
+    const mudouHoras = preco !== (tipo?.preco_hora ?? null) || Number(f.horas_minimas) !== (tipo?.horas_minimas ?? 1);
+    if (porHoras && id && mudouHoras) r = await api.tipoHoras(id, preco, Number(f.horas_minimas) || 1);
+    return r;
+  };
   return (
-    <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); const r = await a.fazer(() => api.tipoGuardar({ id: tipo?.id ?? null, product: f.product, nome: f.nome, descricao: f.descricao, capacidade: Number(f.capacidade), visivel_online: f.visivel_online, activo: f.activo })); if (r) onFeito(r); }}>
+    <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); const r = await a.fazer(guardar); if (r) onFeito(r); }}>
       <div><label className="field-label" htmlFor="t-nome">Nome</label><input id="t-nome" className="field" placeholder="Duplo, Suite, Twin…" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} maxLength={80} required /></div>
       <div>
         <label className="field-label" htmlFor="t-prod">Preço da noite (produto do BOSS)</label>
@@ -137,6 +169,16 @@ function FormTipo({ tipo, onFeito }: { tipo: TipoQuarto | null; onFeito: (l: Tip
         </select>
         <p className="hint">O preço, o IVA e a isenção são os do produto. Crie um produto (serviço) por tipo de quarto no BOSS, em Produtos.</p>
       </div>
+      {porHoras && (
+        <div className="space-y-2 rounded-xl border border-line p-3">
+          <p className="font-semibold">Aluguer por horas</p>
+          <div className="grid grid-cols-2 gap-2">
+            <div><label className="field-label" htmlFor="t-hora">Preço por hora (com IVA)</label><input id="t-hora" inputMode="decimal" className="field" placeholder="Vazio: não se aluga" value={f.preco_hora} onChange={(e) => setF({ ...f, preco_hora: e.target.value })} /></div>
+            <div><label className="field-label" htmlFor="t-min">Mínimo de horas</label><input id="t-min" type="number" min={1} max={12} className="field" value={f.horas_minimas} onChange={(e) => setF({ ...f, horas_minimas: e.target.value })} /></div>
+          </div>
+          <p className="hint">O IVA e a isenção são os do produto da noite. Deixe o preço vazio para este tipo não se alugar por horas.</p>
+        </div>
+      )}
       <div><label className="field-label" htmlFor="t-cap">Pessoas no máximo</label><input id="t-cap" type="number" min={1} max={20} className="field" value={f.capacidade} onChange={(e) => setF({ ...f, capacidade: e.target.value })} required /></div>
       <div><label className="field-label" htmlFor="t-desc">Descrição (aparece na reserva online)</label><textarea id="t-desc" className="field" rows={2} maxLength={600} value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} /></div>
       <label className="flex items-center gap-3 text-[15px]"><input type="checkbox" className="h-5 w-5" checked={f.visivel_online} onChange={(e) => setF({ ...f, visivel_online: e.target.checked })} />Mostrar na reserva online</label>
@@ -188,7 +230,7 @@ function FormQuarto({ quarto, tipos, onFeito }: { quarto: Quarto | null; tipos: 
   );
 }
 
-function Quartos() {
+function Quartos({ porHoras }: { porHoras: boolean }) {
   const tipos = useCarga(() => api.tipos(), []);
   const quartos = useCarga(() => api.quartos(), []);
   const [tipo, setTipo] = useState<TipoQuarto | null | "novo">(null);
@@ -208,7 +250,10 @@ function Quartos() {
               <li key={t.id}>
                 <button type="button" className="flex w-full items-center justify-between gap-3 py-3 text-left" onClick={() => setTipo(t)}>
                   <span><span className="block font-semibold">{t.nome}{!t.activo && " (desligado)"}</span><span className="text-sm text-muted">{t.quartos} quartos · até {t.capacidade} pessoas{!t.visivel_online && " · não aparece online"}</span></span>
-                  <span className="tabular-nums">{kz(t.preco_noite)}</span>
+                  <span className="text-right tabular-nums">
+                    <span className="block">{kz(t.preco_noite)}</span>
+                    {porHoras && <span className="block text-sm text-muted">{t.preco_hora != null ? `${kz(t.preco_hora)}/hora` : "sem preço por hora"}</span>}
+                  </span>
                 </button>
               </li>
             ))}
@@ -233,7 +278,7 @@ function Quartos() {
         </ul>
       </section>
       <Folha aberta={tipo !== null} titulo={tipo === "novo" ? "Novo tipo de quarto" : "Tipo de quarto"} onFechar={() => setTipo(null)}>
-        {tipo !== null && <FormTipo tipo={tipo === "novo" ? null : tipo} onFeito={(l) => { tipos.setDados(l); setTipo(null); }} />}
+        {tipo !== null && <FormTipo tipo={tipo === "novo" ? null : tipo} porHoras={porHoras} onFeito={(l) => { tipos.setDados(l); setTipo(null); }} />}
       </Folha>
       <Folha aberta={quarto !== null} titulo={quarto === "novo" ? "Novos quartos" : `Quarto ${quarto?.nome ?? ""}`} onFechar={() => setQuarto(null)}>
         {quarto !== null && <FormQuarto quarto={quarto === "novo" ? null : quarto} tipos={tipos.dados} onFeito={(l) => { quartos.setDados(l); tipos.recarregar(); setQuarto(null); }} />}
@@ -292,10 +337,11 @@ function Gestao({ eu }: { eu: Eu }) {
         <div className="space-y-4">
           {eu.demonstracao && <ReporDemonstracao />}
           <DadosDoHotel key={eu.hotel?.id} eu={eu} />
+          <AluguerHoras eu={eu} />
         </div>
       )}
       {aba === "online" && <ReservaOnline eu={eu} />}
-      {aba === "quartos" && <Quartos />}
+      {aba === "quartos" && <Quartos porHoras={!!eu.hotel?.aluguer_horas} />}
       {aba === "equipa" && <Equipa eu={eu} />}
     </div>
   );

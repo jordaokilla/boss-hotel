@@ -16,6 +16,8 @@ export interface DadosHotel {
   hora_entrada: string;
   hora_saida: string;
   largura_talao: 58 | 80;
+  /** O hotel aluga quartos por horas (opção do gerente). */
+  aluguer_horas: boolean;
   /** Nulos para a limpeza. */
   reservas_online: boolean | null;
   codigo_publico: string | null;
@@ -61,6 +63,9 @@ export interface TipoQuarto {
   product_id: string | null;
   produto: string | null;
   preco_noite: number | null;
+  /** Preço por hora com IVA (nulo: o tipo não se aluga por horas; nulo também para a limpeza). */
+  preco_hora: number | null;
+  horas_minimas: number;
   quartos: number;
 }
 
@@ -87,11 +92,18 @@ export interface Reserva {
   origem: Origem;
   entrada: string;
   saida: string;
-  noites: number;
+  /** Nulo nas estadias por horas. */
+  noites: number | null;
   adultos: number;
   criancas: number;
-  preco_noite: number;
+  /** Nulo nas estadias por horas (essas têm `preco_hora`). */
+  preco_noite: number | null;
   total: number;
+  por_horas?: boolean;
+  inicio?: string | null;
+  fim?: string | null;
+  horas?: number | null;
+  preco_hora?: number | null;
   tipo_id: string;
   tipo: string;
   quarto_id: string | null;
@@ -178,12 +190,20 @@ export interface Disponibilidade {
   quartos_livres: { id: string; nome: string; piso: string | null }[];
 }
 
+/** O relógio de uma estadia por horas: a decorrer, a terminar (10 min ou menos), terminado (até 10 min depois), excedido. */
+export type Relogio = "a_decorrer" | "a_terminar" | "terminado" | "excedido";
+
 export interface Mapa {
   de: string;
   ate: string;
   hoje: string;
+  agora?: string;
+  aluguer_horas?: boolean;
   quartos: { id: string; nome: string; piso: string | null; tipo_id: string; tipo: string; limpeza: Limpeza }[];
-  reservas: { id: string; numero: number; estado: EstadoReserva; quarto_id: string | null; tipo_id: string; entrada: string; saida: string; hospede: string; pessoas: number }[];
+  reservas: {
+    id: string; numero: number; estado: EstadoReserva; quarto_id: string | null; tipo_id: string; entrada: string; saida: string; hospede: string; pessoas: number;
+    por_horas?: boolean; inicio?: string | null; fim?: string | null; horas?: number | null; relogio?: Relogio | null;
+  }[];
   livres_por_dia: { tipo_id: string; tipo: string; dias: number[] }[];
 }
 
@@ -228,6 +248,41 @@ export interface Painel {
   pedidos_online: number;
   dinheiro: Dinheiro;
   fecho: { fechado_em: string; por: string | null } | null;
+  aluguer_horas?: boolean;
+  /** Quartos alugados por horas, com o hóspede ainda lá, do fim mais próximo para o mais longe. */
+  por_horas?: EstadiaHoras[];
+}
+
+export interface EstadiaHoras {
+  id: string;
+  numero: number;
+  hospede: string;
+  telefone: string | null;
+  tipo: string;
+  quarto_id: string | null;
+  quarto: string | null;
+  inicio: string;
+  fim: string;
+  horas: number;
+  preco_hora: number;
+  relogio: Relogio;
+  /** Minutos que faltam até ao fim (negativo depois do fim), quando a base respondeu. */
+  minutos: number;
+}
+
+/** Um quarto que se pode alugar agora por horas. */
+export interface QuartoHoras {
+  id: string;
+  nome: string;
+  piso: string | null;
+  tipo_id: string;
+  tipo: string;
+  capacidade: number;
+  preco_hora: number;
+  horas_minimas: number;
+  limpeza: Limpeza;
+  /** Quando chega a próxima reserva por noites deste quarto (nulo: nenhuma). */
+  livre_ate: string | null;
 }
 
 export interface Fecho {

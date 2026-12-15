@@ -1,13 +1,15 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clock } from "lucide-react";
 import { api } from "@/lib/api";
-import { diaSemana, hojeEmLuanda, noites, somaDias } from "@/lib/formato";
+import { diaSemana, hojeEmLuanda, hora, noites, somaDias } from "@/lib/formato";
 import type { Mapa as DadosMapa } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
-import { ErroDeCarga, LimpezaPill, useCarga } from "@/components/comum";
+import { Folha } from "@/components/Folha";
+import { ErroDeCarga, LimpezaPill, relogioDe, useAgora, useCarga, useRecarregarSempre } from "@/components/comum";
+import { AlugarHoras, fecharSoAqui } from "@/components/ecras/AlugarHoras";
 
 const DIAS = 14;
 
@@ -17,16 +19,39 @@ const COR: Record<string, string> = {
   pendente: "bg-surface text-muted border-dashed border-muted",
 };
 
+/** Aluguer por horas: a cor diz o estado do relógio (a decorrer, a terminar, terminado ou excedido). */
+const COR_HORAS: Record<string, string> = {
+  a_decorrer: "bg-success-soft text-success border-success/40",
+  a_terminar: "bg-accent-soft text-accent-text border-accent",
+  terminado: "bg-danger-soft text-danger border-danger",
+  excedido: "bg-danger-soft text-danger border-danger border-2",
+};
+
 type Bloco = DadosMapa["reservas"][number];
 
 /** Uma linha do mapa: os dias, com as reservas como faixas que ocupam as suas noites. */
-function Linha({ dias, reservas, vazio }: { dias: string[]; reservas: Bloco[]; vazio: (dia: string) => void }) {
+function Linha({ dias, reservas, vazio, agora }: { dias: string[]; reservas: Bloco[]; vazio: (dia: string) => void; agora: number }) {
   const celulas: React.ReactNode[] = [];
   let i = 0;
   while (i < dias.length) {
     const dia = dias[i];
-    const r = reservas.find((x) => x.entrada <= dia && dia < x.saida);
-    if (r) {
+    // Quem está no quarto conta primeiro (um aluguer por horas e uma noite podem calhar no mesmo dia).
+    const doDia = reservas.filter((x) => x.entrada <= dia && dia < x.saida);
+    const r = doDia.find((x) => x.estado === "em_casa") ?? doDia[0];
+    if (r?.por_horas && r.fim && r.inicio) {
+      const estado = r.estado === "em_casa" ? relogioDe(r.fim, agora).estado : "a_decorrer";
+      celulas.push(
+        <td key={dia} className="p-0.5">
+          <Link href={`/reserva?r=${r.id}`} className={`flex items-center justify-center gap-1 rounded-md border px-0.5 py-1.5 text-xs font-semibold tabular-nums sm:justify-start sm:px-1.5 ${COR_HORAS[estado]}`}
+            title={`${r.hospede} · por horas, ${hora(r.inicio)} às ${hora(r.fim)}${estado === "excedido" ? " · tempo excedido" : estado === "terminado" ? " · tempo esgotado" : ""}`}
+            aria-label={`${r.hospede}, por horas até ${hora(r.fim)}${estado === "excedido" ? ", tempo excedido" : estado === "terminado" ? ", tempo esgotado" : estado === "a_terminar" ? ", a terminar" : ""}`}>
+            <Clock size={12} className="hidden shrink-0 sm:block" aria-hidden />
+            <span className="whitespace-nowrap">{hora(r.fim)}</span>
+          </Link>
+        </td>,
+      );
+      i += 1;
+    } else if (r) {
       const fim = r.saida < somaDias(dias[dias.length - 1], 1) ? r.saida : somaDias(dias[dias.length - 1], 1);
       const span = noites(dia, fim);
       celulas.push(
@@ -51,8 +76,12 @@ function Linha({ dias, reservas, vazio }: { dias: string[]; reservas: Bloco[]; v
 
 function Mapa() {
   const router = useRouter();
+  const params = useSearchParams();
+  const alugar = params.get("alugar") === "1";
   const [de, setDe] = useState(hojeEmLuanda());
+  const agora = useAgora();
   const { dados: m, erro, recarregar } = useCarga(() => api.mapa(de, DIAS), [de]);
+  useRecarregarSempre(recarregar, !!m?.aluguer_horas);
   if (erro && !m) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
   if (!m) return <Carregar />;
   const dias = Array.from({ length: DIAS }, (_, k) => somaDias(m.de, k));
@@ -67,7 +96,8 @@ function Mapa() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="h-title">Mapa de quartos</h1>
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
+          {m.aluguer_horas && <button type="button" className="btn btn-strong btn-sm" onClick={() => router.replace("/mapa?alugar=1")}><Clock size={15} aria-hidden />Alugar por horas</button>}
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDe(somaDias(de, -7))} aria-label="Semana anterior"><ChevronLeft size={16} /></button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDe(hojeEmLuanda())}>Hoje</button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDe(somaDias(de, 7))} aria-label="Semana seguinte"><ChevronRight size={16} /></button>
@@ -75,6 +105,7 @@ function Mapa() {
       </div>
       <p className="text-sm text-muted">
         Toque numa reserva para a abrir, ou num espaço vazio para reservar esse quarto a partir desse dia.
+        {m.aluguer_horas && <> Os alugueres por horas têm o relógio <Clock size={13} className="inline align-[-2px]" aria-label="relógio" /> e a hora do fim: laranja a terminar, vermelho já passou da hora.</>}
         {pendentes > 0 && <> Há <Link className="font-semibold underline" href="/reservas?aba=online">{pendentes} pedidos online</Link> por responder.</>}
       </p>
       <div className="card overflow-x-auto">
@@ -95,7 +126,7 @@ function Mapa() {
           </thead>
           <tbody>
             {tipos.map((t) => (
-              <TipoLinhas key={t.tipo_id} tipo={t} m={m} dias={dias} nova={nova} />
+              <TipoLinhas key={t.tipo_id} tipo={t} m={m} dias={dias} nova={nova} agora={agora} />
             ))}
           </tbody>
         </table>
@@ -115,11 +146,14 @@ function Mapa() {
           </ul>
         </section>
       )}
+      <Folha aberta={alugar} titulo="Alugar por horas" onFechar={() => fecharSoAqui(router, "/mapa")}>
+        {alugar && <AlugarHoras />}
+      </Folha>
     </div>
   );
 }
 
-function TipoLinhas({ tipo, m, dias, nova }: { tipo: DadosMapa["livres_por_dia"][number]; m: DadosMapa; dias: string[]; nova: (tipo: string, quarto: string | null, dia: string) => void }) {
+function TipoLinhas({ tipo, m, dias, nova, agora }: { tipo: DadosMapa["livres_por_dia"][number]; m: DadosMapa; dias: string[]; nova: (tipo: string, quarto: string | null, dia: string) => void; agora: number }) {
   const quartos = m.quartos.filter((q) => q.tipo_id === tipo.tipo_id);
   return (
     <>
@@ -137,7 +171,7 @@ function TipoLinhas({ tipo, m, dias, nova }: { tipo: DadosMapa["livres_por_dia"]
             <span className="block">{q.nome}</span>
             {q.limpeza !== "limpo" && <LimpezaPill estado={q.limpeza} />}
           </th>
-          <Linha dias={dias} reservas={m.reservas.filter((r) => r.quarto_id === q.id && r.estado !== "pendente")} vazio={(dia) => nova(tipo.tipo_id, q.id, dia)} />
+          <Linha dias={dias} agora={agora} reservas={m.reservas.filter((r) => r.quarto_id === q.id && r.estado !== "pendente")} vazio={(dia) => nova(tipo.tipo_id, q.id, dia)} />
         </tr>
       ))}
     </>

@@ -1,10 +1,14 @@
 "use client";
 import Link from "next/link";
-import { BedDouble, CalendarCheck, DoorOpen, LogIn, LogOut, Sparkles, Wallet } from "lucide-react";
+import { useSearchParams, useRouter } from "next/navigation";
+import { BedDouble, CalendarCheck, Clock, DoorOpen, LogIn, LogOut, Sparkles, Wallet } from "lucide-react";
 import { api } from "@/lib/api";
 import { data, kz, plural } from "@/lib/formato";
+import type { EstadiaHoras } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
-import { ErroDeCarga, useCarga } from "@/components/comum";
+import { Folha } from "@/components/Folha";
+import { ErroDeCarga, RelogioPill, intervaloHoras, relogioDe, useAgora, useCarga, useRecarregarSempre } from "@/components/comum";
+import { AlugarHoras, fecharSoAqui } from "@/components/ecras/AlugarHoras";
 
 function Numero({ icone, valor, nome, href }: { icone: React.ReactNode; valor: string | number; nome: string; href?: string }) {
   const corpo = (
@@ -16,9 +20,49 @@ function Numero({ icone, valor, nome, href }: { icone: React.ReactNode; valor: s
   return href ? <Link href={href} className="card block p-4 hover:border-muted">{corpo}</Link> : <div className="card p-4">{corpo}</div>;
 }
 
+/** Os quartos alugados por horas, do fim mais próximo para o mais longe; os que já passaram da hora em primeiro. */
+function PorHoras({ lista, agora }: { lista: EstadiaHoras[]; agora: number }) {
+  const atrasados = lista.filter((e) => relogioDe(e.fim, agora).estado !== "a_decorrer").length;
+  return (
+    <section className="space-y-2" aria-labelledby="por-horas">
+      <h2 id="por-horas" className="flex items-center gap-2 font-display text-lg font-bold">
+        <Clock size={18} aria-hidden />Por horas ({lista.length})
+        {atrasados > 0 && <span className="pill bg-danger-soft text-danger">{plural(atrasados, "a terminar ou terminado", "a terminar ou terminados")}</span>}
+      </h2>
+      {lista.length === 0 ? (
+        <p className="text-sm text-muted">Nenhum quarto alugado por horas agora.</p>
+      ) : (
+        <ul className="space-y-2">
+          {lista.map((e) => {
+            const { estado } = relogioDe(e.fim, agora);
+            const alerta = estado === "terminado" || estado === "excedido";
+            return (
+              <li key={e.id}>
+                <Link href={`/reserva?r=${e.id}`} className={`card flex items-center justify-between gap-3 p-3.5 hover:border-muted ${alerta ? "border-danger" : estado === "a_terminar" ? "border-accent" : ""}`}>
+                  <span className="min-w-0">
+                    <span className="block truncate text-[15px] font-semibold">Quarto {e.quarto} · {e.hospede}</span>
+                    <span className="block truncate text-sm text-muted">{intervaloHoras(e.inicio, e.fim)} · {plural(e.horas, "hora", "horas")} · {e.tipo}</span>
+                    <span className="mt-1 block"><RelogioPill fim={e.fim} agora={agora} /></span>
+                  </span>
+                  <span className={`btn btn-sm shrink-0 ${alerta ? "btn-strong" : "btn-ghost"}`}>{alerta ? "Resolver" : "Abrir"}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /** O dia da recepção: chegadas, saídas, ocupação, quartos por limpar, pedidos online e o dinheiro do dia. */
 function Hoje() {
   const { dados: p, erro, recarregar } = useCarga(() => api.painel(), []);
+  const params = useSearchParams();
+  const router = useRouter();
+  const agora = useAgora();
+  const alugar = params.get("alugar") === "1";
+  useRecarregarSempre(recarregar, !!p?.aluguer_horas);
   if (erro && !p) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
   if (!p) return <Carregar />;
   const dinheiro = p.dinheiro.numerario + p.dinheiro.multicaixa + p.dinheiro.transferencia;
@@ -26,7 +70,8 @@ function Hoje() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="h-title">Hoje</h1>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {p.aluguer_horas && <Link href="/hoje?alugar=1" className="btn btn-strong btn-sm"><Clock size={15} aria-hidden />Alugar por horas</Link>}
           <Link href="/reservas?nova=1" className="btn btn-primary btn-sm"><CalendarCheck size={15} aria-hidden />Nova reserva</Link>
           <Link href="/fecho" className="btn btn-ghost btn-sm">{p.fecho ? "Dia fechado" : "Fechar o dia"}</Link>
         </div>
@@ -45,6 +90,8 @@ function Hoje() {
         <Numero icone={<Sparkles size={15} aria-hidden />} nome="Quartos por limpar" valor={p.por_limpar} href="/limpeza" />
         <Numero icone={<Wallet size={15} aria-hidden />} nome="Recebido hoje" valor={kz(dinheiro)} href="/fecho" />
       </div>
+
+      {p.aluguer_horas && <PorHoras lista={p.por_horas ?? []} agora={agora} />}
 
       <section className="space-y-2">
         <h2 className="flex items-center gap-2 font-display text-lg font-bold"><LogIn size={18} aria-hidden />Chegadas ({p.chegadas.length})</h2>
@@ -98,6 +145,10 @@ function Hoje() {
         {plural(p.quartos, "quarto disponível", "quartos disponíveis")}
         {p.fora_servico > 0 && ` · ${plural(p.fora_servico, "fora de serviço", "fora de serviço")}`}
       </p>
+
+      <Folha aberta={alugar} titulo="Alugar por horas" onFechar={() => fecharSoAqui(router, "/hoje")}>
+        {alugar && <AlugarHoras />}
+      </Folha>
     </div>
   );
 }

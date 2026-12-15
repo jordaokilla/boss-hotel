@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Mail, Phone, Plus, Search } from "lucide-react";
 import { api } from "@/lib/api";
-import { ORIGEM, data, hojeEmLuanda, kz, noites, plural, somaDias } from "@/lib/formato";
+import { ORIGEM, data, hojeEmLuanda, hora, kz, noites, plural, somaDias } from "@/lib/formato";
 import type { Disponibilidade, Hospede, Origem, Reserva } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
@@ -16,7 +16,7 @@ export function LinhaReserva({ r }: { r: Reserva }) {
       <span className="min-w-0">
         <span className="block truncate text-[15px] font-semibold">{r.hospede.nome}</span>
         <span className="block truncate text-sm text-muted">
-          n.º {r.numero} · {data(r.entrada)} a {data(r.saida)} · {r.tipo}{r.quarto ? ` · quarto ${r.quarto}` : ""}
+          n.º {r.numero} · {r.por_horas && r.inicio && r.fim ? `${data(r.entrada)}, por horas, ${hora(r.inicio)} às ${hora(r.fim)}` : `${data(r.entrada)} a ${data(r.saida)}`} · {r.tipo}{r.quarto ? ` · quarto ${r.quarto}` : ""}
         </span>
       </span>
       <EstadoReservaPill estado={r.estado} />
@@ -212,7 +212,7 @@ function PedidosOnline() {
               <span className="font-display font-bold tabular-nums">{kz(r.total)}</span>
             </div>
             <p className="text-sm">
-              {data(r.entrada, true)} a {data(r.saida, true)} · {plural(r.noites, "noite", "noites")} · {r.tipo} · {plural(r.adultos, "adulto", "adultos")}{r.criancas > 0 && ` e ${plural(r.criancas, "criança", "crianças")}`}
+              {data(r.entrada, true)} a {data(r.saida, true)} · {plural(r.noites ?? 0, "noite", "noites")} · {r.tipo} · {plural(r.adultos, "adulto", "adultos")}{r.criancas > 0 && ` e ${plural(r.criancas, "criança", "crianças")}`}
             </p>
             <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
               {r.hospede.telefone && <a className="inline-flex items-center gap-1 font-semibold underline" href={`tel:${r.hospede.telefone}`}><Phone size={14} aria-hidden />{r.hospede.telefone}</a>}

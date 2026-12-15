@@ -25,6 +25,20 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - As provas da base correm em `base-de-testes/provas_*.mjs`, contra a base de testes (`01c_facturacao_credito.sql`
   traz para lá as regras de recibos e notas de crédito da produção).
 
+## Aluguer por horas
+
+- Opção do hotel, desligada por omissão (Gestão › Hotel, «Permitir aluguer por horas», só o gerente); cada tipo de quarto
+  tem o seu preço por hora com IVA e um mínimo de horas (`hotel.tipo_horas`; sem preço, o tipo não se aluga por horas).
+  Migração `20270401090000_hotel_horas.sql` do appbossao.
+- O aluguer é ao balcão e começa logo (`horas_alugar`, folha «Alugar por horas» em Hoje e no Mapa): o quarto tem de estar
+  sem ninguém e não pode chocar com uma reserva por noites à mesma hora (a base compara as horas). Prolonga-se de hora a
+  hora (`horas_prolongar`) e a saída é o check-out de sempre, com uma linha «Alojamento por horas · … · N horas» que dá
+  exactamente horas × preço por hora.
+- Avisos à recepção, aos gerentes da equipa e a quem gere a empresa (nunca ao hóspede): 10 minutos antes do fim, na hora
+  e 10 minutos depois, pela mesma fila `hotel.avisos` (com `enviar_em`), uma vez cada; prolongar volta a marcá-los para o
+  novo fim e a saída apaga os que faltam. O ecrã mostra o relógio (`RelogioPill`) em Hoje, no Mapa e na estadia.
+- Provas: `base-de-testes/provas_horas.mjs` (API) e `provas_horas_avisos.sql` (avisos, como o servidor).
+
 ## Notificações (Progressier)
 
 - A aplicação «Boss Hotel» no Progressier tem o código `WqWDQhAOiMKPrQTN6AGg`. Na Vercel, a variável

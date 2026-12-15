@@ -2,13 +2,14 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Mail, Phone, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Clock, Mail, Phone, Plus, Trash2 } from "lucide-react";
 import { ErroBase, api } from "@/lib/api";
-import { DOC_IDENT, DOCUMENTO, FORMA, ORIGEM, data, hojeEmLuanda, kz, plural, quantidade, somaDias } from "@/lib/formato";
+import { DOC_IDENT, DOCUMENTO, FORMA, ORIGEM, data, hojeEmLuanda, hora, kz, plural, quantidade, somaDias } from "@/lib/formato";
 import type { Cliente, Conta, DocIdent, Disponibilidade, Eu, Forma, ProdutoBoss } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
-import { Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
+import { Erro, ErroDeCarga, Escolha, EstadoReservaPill, RelogioPill, relogioDe, useAccao, useAgora, useCarga } from "@/components/comum";
+import { Contador } from "@/components/ecras/AlugarHoras";
 
 const FORMAS = (Object.keys(FORMA) as Forma[]).map((f) => ({ v: f, nome: FORMA[f] }));
 
@@ -25,7 +26,7 @@ function Linha({ nome, valor, forte = false }: { nome: string; valor: React.Reac
 function useQuartosLivres(c: Conta | null) {
   const [disp, setDisp] = useState<Disponibilidade[] | null>(null);
   useEffect(() => {
-    if (!c || !["confirmada", "em_casa"].includes(c.estado)) return;
+    if (!c || c.por_horas || !["confirmada", "em_casa"].includes(c.estado)) return;
     let vivo = true;
     const de = c.estado === "em_casa" ? (hojeEmLuanda() > c.entrada ? hojeEmLuanda() : c.entrada) : c.entrada;
     if (de >= c.saida) return;
@@ -182,7 +183,7 @@ function FolhaExtra({ c, onFeito }: { c: Conta; onFeito: (c: Conta) => void }) {
   );
 }
 
-function FolhaCheckout({ c, onFeito }: { c: Conta; onFeito: (c: Conta) => void }) {
+function FolhaCheckout({ c, onFeito, agora }: { c: Conta; onFeito: (c: Conta) => void; agora: number }) {
   const [credito, setCredito] = useState(false);
   const [forma, setForma] = useState<Forma | null>(null);
   const [cliente, setCliente] = useState<Cliente | null>(null);
@@ -192,8 +193,13 @@ function FolhaCheckout({ c, onFeito }: { c: Conta; onFeito: (c: Conta) => void }
   const comCaucao = c.caucao > 0;
   return (
     <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); const r = await a.fazer(() => api.checkout(c.id, { forma: cobrar ? forma : null, cliente_id: cliente?.id ?? null, a_credito: credito })); if (r) onFeito(r); }}>
+      {c.por_horas && c.fim && relogioDe(c.fim, agora).minutos < 0 && (
+        <p className="rounded-xl bg-danger-soft px-4 py-3 text-sm font-medium text-danger">
+          Passou {Math.abs(relogioDe(c.fim, agora).minutos)} min das {hora(c.fim)}. Para cobrar o tempo a mais, prolongue antes de dar saída.
+        </p>
+      )}
       <div className="divide-y divide-line">
-        <Linha nome={`Estadia (${plural(s.noites, "noite", "noites")}) e extras`} valor={kz(s.total)} />
+        <Linha nome={c.por_horas ? `Estadia (${plural(c.horas ?? 0, "hora", "horas")}) e extras` : `Estadia (${plural(s.noites, "noite", "noites")}) e extras`} valor={kz(s.total)} />
         {comCaucao && <Linha nome="Caução já paga" valor={`− ${kz(Math.min(c.caucao, s.total))}`} />}
         {credito ? <Linha nome="Fica por pagar (empresa)" valor={kz(Math.max(s.total - c.caucao, 0))} forte /> : <Linha nome="A pagar agora" valor={kz(s.por_pagar)} forte />}
         {s.devolver > 0 && <Linha nome="A devolver ao hóspede" valor={kz(s.devolver)} forte />}
@@ -214,7 +220,28 @@ function FolhaCheckout({ c, onFeito }: { c: Conta; onFeito: (c: Conta) => void }
         {comCaucao || credito ? "Sai uma Factura" + (comCaucao ? ", uma Nota de Crédito que abate a caução" : "") + (cobrar || comCaucao ? " e um Recibo" : "") + "." : "Sai uma Factura-Recibo."} O quarto fica por limpar.
       </p>
       <Erro texto={a.erro} />
-      <button type="submit" className="btn btn-strong w-full" disabled={a.ocupado || (cobrar && !forma) || (credito && !cliente && !c.caucao_cliente)}>{a.ocupado ? "A emitir…" : "Fazer o check-out"}</button>
+      <button type="submit" className="btn btn-strong w-full" disabled={a.ocupado || (cobrar && !forma) || (credito && !cliente && !c.caucao_cliente)}>{a.ocupado ? "A emitir…" : c.por_horas ? "Dar saída" : "Fazer o check-out"}</button>
+    </form>
+  );
+}
+
+/** Prolongar uma estadia por horas: mais horas ao mesmo preço; os avisos passam para o novo fim. */
+function FolhaProlongar({ c, onFeito }: { c: Conta; onFeito: (c: Conta | null) => void }) {
+  const [mais, setMais] = useState(1);
+  const a = useAccao();
+  const maximo = Math.min(12, 24 - (c.horas ?? 0));
+  const novoFim = c.fim ? new Date(Date.parse(c.fim) + mais * 3600000).toISOString() : null;
+  if (maximo < 1) return <p className="text-[15px]">Esta estadia já tem 24 horas. Para ficar mais tempo, faça uma reserva por noites.</p>;
+  return (
+    <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); onFeito(await a.fazer(() => api.horasProlongar(c.id, mais))); }}>
+      <Contador nome="horas a mais" valor={mais} min={1} max={maximo} onMudar={setMais} sufixo={(n) => `+ ${plural(n, "hora", "horas")}`} />
+      <div className="divide-y divide-line">
+        <Linha nome="Novo fim" valor={novoFim ? hora(novoFim) : "—"} />
+        <Linha nome={`${plural(mais, "hora", "horas")} × ${kz(c.preco_hora)}`} valor={`+ ${kz(mais * (c.preco_hora ?? 0))}`} forte />
+      </div>
+      <p className="text-xs text-muted">A recepção volta a receber os avisos: 10 minutos antes do novo fim, na hora e 10 minutos depois.</p>
+      <Erro texto={a.erro} />
+      <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado}>{a.ocupado ? "A prolongar…" : "Prolongar"}</button>
     </form>
   );
 }
@@ -222,7 +249,8 @@ function FolhaCheckout({ c, onFeito }: { c: Conta; onFeito: (c: Conta) => void }
 function Reserva({ eu, id }: { eu: Eu; id: string }) {
   const { dados: c, erro, recarregar, setDados } = useCarga(() => api.conta(id), [id]);
   const disp = useQuartosLivres(c);
-  const [folha, setFolha] = useState<null | "caucao" | "checkin" | "extra" | "checkout" | "cancelar" | "recusar" | "saida" | "quarto">(null);
+  const [folha, setFolha] = useState<null | "caucao" | "checkin" | "extra" | "checkout" | "cancelar" | "recusar" | "saida" | "quarto" | "prolongar">(null);
+  const agora = useAgora();
   const [motivo, setMotivo] = useState("");
   const [comCaucao, setComCaucao] = useState(false);
   const [novaSaida, setNovaSaida] = useState("");
@@ -235,24 +263,35 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
   const actualizar = async () => { await recarregar(); setFolha(null); };
   const livres = (disp ?? []).flatMap((d) => d.quartos_livres.map((q) => ({ ...q, tipo: d.nome })));
   const resultado = c.resultado;
+  const horas = !!c.por_horas;
+  const relogio = horas && c.fim && c.estado === "em_casa" ? relogioDe(c.fim, agora).estado : null;
 
   return (
     <div className="mx-auto max-w-2xl space-y-5">
-      <Link href="/reservas" className="inline-flex items-center gap-1 text-sm font-semibold text-muted"><ArrowLeft size={15} aria-hidden />Reservas</Link>
+      <Link href={horas ? "/hoje" : "/reservas"} className="inline-flex items-center gap-1 text-sm font-semibold text-muted"><ArrowLeft size={15} aria-hidden />{horas ? "Hoje" : "Reservas"}</Link>
       <div className="card space-y-3 p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h1 className="h-title truncate">{c.hospede.nome}</h1>
-            <p className="text-sm text-muted">Reserva n.º {c.numero} · {ORIGEM[c.origem]}</p>
+            <p className="text-sm text-muted">{horas ? <><Clock size={13} className="inline align-[-2px]" aria-hidden /> Aluguer por horas n.º {c.numero}</> : <>Reserva n.º {c.numero} · {ORIGEM[c.origem]}</>}</p>
           </div>
           <EstadoReservaPill estado={c.estado} />
         </div>
         <div className="divide-y divide-line">
-          <Linha nome="Entrada" valor={`${data(c.entrada, true)} · ${eu.hotel?.hora_entrada ?? ""}`} />
-          <Linha nome="Saída" valor={`${data(c.saida, true)} · ${eu.hotel?.hora_saida ?? ""}`} />
+          {horas && c.inicio && c.fim ? (
+            <>
+              <Linha nome="Início" valor={`${data(c.entrada, true)} · ${hora(c.inicio)}`} />
+              <Linha nome="Fim" valor={<span className="inline-flex flex-wrap items-center justify-end gap-2">{hora(c.fim)}{c.estado === "em_casa" && <RelogioPill fim={c.fim} agora={agora} />}</span>} />
+            </>
+          ) : (
+            <>
+              <Linha nome="Entrada" valor={`${data(c.entrada, true)} · ${eu.hotel?.hora_entrada ?? ""}`} />
+              <Linha nome="Saída" valor={`${data(c.saida, true)} · ${eu.hotel?.hora_saida ?? ""}`} />
+            </>
+          )}
           <Linha nome="Quarto" valor={c.quarto ? `${c.quarto} · ${c.tipo}` : `${c.tipo} · por escolher`} />
           <Linha nome="Pessoas" valor={`${plural(c.adultos, "adulto", "adultos")}${c.criancas ? ` e ${plural(c.criancas, "criança", "crianças")}` : ""}`} />
-          <Linha nome="Preço" valor={`${kz(c.preco_noite)} × ${c.noites} = ${kz(c.total)}`} />
+          <Linha nome="Preço" valor={horas ? `${kz(c.preco_hora)} × ${plural(c.horas ?? 0, "hora", "horas")} = ${kz(c.total)}` : `${kz(c.preco_noite)} × ${c.noites} = ${kz(c.total)}`} />
           {c.caucao > 0 && <Linha nome="Caução por usar" valor={kz(c.caucao)} />}
         </div>
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -265,7 +304,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
 
       {resultado && (
         <div className="card space-y-1 border-success bg-success-soft p-5 text-success" role="status">
-          <p className="font-display text-lg font-bold">Check-out feito</p>
+          <p className="font-display text-lg font-bold">{horas ? "Saída feita" : "Check-out feito"}</p>
           <p className="text-[15px]">
             {resultado.tipo === "FR" ? "Factura-Recibo" : "Factura"} {resultado.factura} · {kz(resultado.total)}.
             {resultado.caucao_usada > 0 && ` Caução abatida: ${kz(resultado.caucao_usada)}.`}
@@ -274,6 +313,16 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
           </p>
           {resultado.devolver > 0 && <p className="font-bold">Devolva {kz(resultado.devolver)} ao hóspede.</p>}
         </div>
+      )}
+
+      {(relogio === "terminado" || relogio === "excedido") && c.fim && (
+        <div className="card border-danger bg-danger-soft p-4 text-danger" role="alert">
+          <p className="font-display text-lg font-bold">{relogio === "excedido" ? "Tempo excedido" : "O tempo terminou"}</p>
+          <p className="text-[15px]">Terminou às {hora(c.fim)}. Prolongue ou dê saída.</p>
+        </div>
+      )}
+      {relogio === "a_terminar" && c.fim && (
+        <p className="rounded-xl bg-accent-soft px-4 py-3 text-[15px] font-semibold text-accent-text" role="status">Termina às {hora(c.fim)}: faltam menos de 10 minutos.</p>
       )}
 
       <Erro texto={a.erro} />
@@ -307,7 +356,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
             {c.linhas.map((l, k) => (
               <li key={l.id ?? `noites-${k}`} className="flex items-center justify-between gap-3 py-3">
                 <span className="min-w-0 text-[15px]">
-                  <span className="block">{l.id ? `${quantidade(l.quantidade)} × ${l.origem === "restaurante" ? l.descricao.replace(/^Restaurante · /, "") : l.descricao}` : `${l.descricao.split(" (")[0]} · ${plural(l.quantidade, "noite", "noites")}`}</span>
+                  <span className="block">{l.id ? `${quantidade(l.quantidade)} × ${l.origem === "restaurante" ? l.descricao.replace(/^Restaurante · /, "") : l.descricao}` : horas ? l.descricao.split(" (")[0] : `${l.descricao.split(" (")[0]} · ${plural(l.quantidade, "noite", "noites")}`}</span>
                   {l.origem === "restaurante" && <span className="pill mt-1">Restaurante</span>}
                 </span>
                 <span className="flex shrink-0 items-center gap-2 tabular-nums">
@@ -323,16 +372,25 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
             ))}
           </ul>
           <div className="card divide-y divide-line px-4 py-1">
-            <Linha nome={`Se sair hoje (${plural(c.se_sair_hoje.noites, "noite", "noites")})`} valor={kz(c.se_sair_hoje.total)} />
+            <Linha nome={horas ? `Total (${plural(c.horas ?? 0, "hora", "horas")})` : `Se sair hoje (${plural(c.se_sair_hoje.noites, "noite", "noites")})`} valor={kz(c.se_sair_hoje.total)} />
             {c.caucao > 0 && <Linha nome="Caução" valor={`− ${kz(c.caucao)}`} />}
             <Linha nome="A pagar" valor={kz(c.se_sair_hoje.por_pagar)} forte />
           </div>
+          {horas ? (
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" className="btn btn-ghost" onClick={() => setFolha("prolongar")}><Plus size={15} aria-hidden />Prolongar</button>
+              <button type="button" className="btn btn-strong" onClick={() => setFolha("checkout")}>Dar saída</button>
+            </div>
+          ) : (
+          <>
           <button type="button" className="btn btn-strong w-full" onClick={() => setFolha("checkout")}>Fazer o check-out</button>
           <div className="grid grid-cols-3 gap-2">
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setNovaSaida(c.saida); setFolha("saida"); }}>Mudar a saída</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setNovoQuarto(""); setFolha("quarto"); }}>Mudar de quarto</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFolha("caucao")}>Caução</button>
           </div>
+          </>
+          )}
         </section>
       )}
 
@@ -354,7 +412,8 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
       <Folha aberta={folha === "caucao"} titulo="Receber caução" onFechar={() => setFolha(null)}><FolhaCaucao c={c} onFeito={feito} /></Folha>
       <Folha aberta={folha === "checkin"} titulo="Check-in" onFechar={() => setFolha(null)}><FolhaCheckin c={c} disp={disp} onFeito={feito} /></Folha>
       <Folha aberta={folha === "extra"} titulo="Lançar na conta" onFechar={() => setFolha(null)}><FolhaExtra c={c} onFeito={feito} /></Folha>
-      <Folha aberta={folha === "checkout"} titulo="Check-out" onFechar={() => setFolha(null)}><FolhaCheckout c={c} onFeito={feito} /></Folha>
+      <Folha aberta={folha === "checkout"} titulo={horas ? "Dar saída" : "Check-out"} onFechar={() => setFolha(null)}><FolhaCheckout c={c} onFeito={feito} agora={agora} /></Folha>
+      <Folha aberta={folha === "prolongar"} titulo="Prolongar" onFechar={() => setFolha(null)}><FolhaProlongar c={c} onFeito={feito} /></Folha>
       <Folha aberta={folha === "quarto"} titulo={c.estado === "em_casa" ? "Mudar de quarto" : "Quarto da reserva"} onFechar={() => setFolha(null)}>
         <form className="space-y-3" onSubmit={async (e) => {
           e.preventDefault();
