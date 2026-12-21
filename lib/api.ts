@@ -2,7 +2,7 @@
 import { supabase, supabasePublico } from "./supabase";
 import type {
   Cliente, Conta, Disponibilidade, DisponibilidadePublica, Eu, Fecho, FechoGuardado, Forma, Hospede, HotelPublico, Mapa,
-  MembroEquipa, Origem, Painel, Papel, PedidoFeito, ProdutoBoss, Quarto, QuartoLimpeza, Reserva, TipoQuarto, Limpeza, DocIdent,
+  MembroEquipa, Origem, Painel, Papel, SaldosPorPagar, PedidoFeito, ProdutoBoss, Quarto, QuartoLimpeza, Reserva, TipoQuarto, Limpeza, DocIdent,
 } from "./tipos";
 
 /** Mensagem para a pessoa: a da base (já em português) ou uma genérica quando a falha é de rede. */
@@ -125,6 +125,8 @@ export const api = {
   limpeza: () => rpc<QuartoLimpeza[]>("limpeza_lista"),
   limpezaMarcar: (quarto: string, estado: Limpeza) => rpc<QuartoLimpeza[]>("limpeza_marcar", { p_quarto: quarto, p_estado: estado }),
   painel: (dia?: string | null) => rpc<Painel>("painel", { p_dia: dia ?? null }),
+  /** Hóspedes em casa com conta por pagar se saíssem hoje (o mesmo valor da conta do quarto). */
+  saldosPorPagar: () => rpc<SaldosPorPagar>("saldos_por_pagar"),
   fecho: (dia?: string | null) => rpc<Fecho>("fecho", { p_dia: dia ?? null }),
   fechoFechar: (dia?: string | null, nota?: string | null) => rpc<Fecho>("fecho_fechar", { p_dia: dia ?? null, p_nota: nota ?? null }),
   fechos: () => rpc<FechoGuardado[]>("fechos"),

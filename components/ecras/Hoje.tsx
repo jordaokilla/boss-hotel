@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
-import { BedDouble, CalendarCheck, DoorOpen, LogIn, LogOut, Sparkles, Wallet } from "lucide-react";
+import { BedDouble, CalendarCheck, DoorOpen, LogIn, LogOut, Receipt, Sparkles, Wallet } from "lucide-react";
 import { api } from "@/lib/api";
-import { data, kz, plural } from "@/lib/formato";
+import { data, hora, kz, plural } from "@/lib/formato";
+import type { SaldoPorPagar } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { ErroDeCarga, useCarga } from "@/components/comum";
 
@@ -16,7 +17,69 @@ function Numero({ icone, valor, nome, href }: { icone: React.ReactNode; valor: s
   return href ? <Link href={href} className="card block p-4 hover:border-muted">{corpo}</Link> : <div className="card p-4">{corpo}</div>;
 }
 
-/** O dia da recepção: chegadas, saídas, ocupação, quartos por limpar, pedidos online e o dinheiro do dia. */
+/** Quando sai: por horas, a hora do fim; por noites, o dia. Atraso e «hoje» sempre por escrito, não só pela cor. */
+function QuandoSai({ s, hoje }: { s: SaldoPorPagar; hoje: string }) {
+  if (s.por_horas) {
+    // O dia do fim em Luanda: se não for hoje, diz-se também o dia.
+    const diaFim = s.fim ? new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Luanda" }).format(new Date(s.fim)) : hoje;
+    const quando = diaFim === hoje ? `às ${hora(s.fim)}` : `a ${data(diaFim)}, às ${hora(s.fim)}`;
+    return s.atrasada
+      ? <span className="font-semibold text-danger">passou da hora: devia ter saído {quando}</span>
+      : <span>por horas · sai {quando}</span>;
+  }
+  if (s.atrasada) return <span className="font-semibold text-danger">devia ter saído a {data(s.saida)}</span>;
+  if (s.sai_hoje) return <span className="font-semibold">sai hoje</span>;
+  return <span>sai a {data(s.saida)}</span>;
+}
+
+/** Hóspedes em casa cuja conta do quarto ainda tem alguma coisa a pagar se saíssem hoje. */
+function SaldosPorPagar() {
+  const { dados, erro, recarregar } = useCarga(() => api.saldosPorPagar(), []);
+  const saldos = dados?.saldos ?? [];
+  return (
+    <section className="space-y-2">
+      <h2 className="flex items-center gap-2 font-display text-lg font-bold">
+        <Receipt size={18} aria-hidden />Saldos por pagar{dados && ` (${saldos.length})`}
+      </h2>
+      {erro && !dados ? (
+        <ErroDeCarga erro={erro} onTentar={recarregar} />
+      ) : !dados ? (
+        <p className="text-sm text-muted" role="status">A carregar…</p>
+      ) : saldos.length === 0 ? (
+        <p className="text-sm text-muted">Nenhum hóspede em casa tem saldo por pagar.</p>
+      ) : (
+        <>
+          <p className="text-sm text-muted">O que cada hóspede em casa teria de pagar se saísse hoje, já com a caução descontada.</p>
+          <ul className="space-y-2">
+            {saldos.map((s) => (
+              <li key={s.id}>
+                <Link href={`/reserva?r=${s.id}`} className="card flex items-center justify-between gap-3 p-3.5 hover:border-muted">
+                  <span className="min-w-0">
+                    <span className="block truncate text-[15px] font-semibold">{s.hospede}</span>
+                    <span className="block text-sm text-muted">
+                      {s.quarto ? `Quarto ${s.quarto}` : "Quarto por escolher"} · <QuandoSai s={s} hoje={dados.hoje} />
+                      {s.caucao > 0 && ` · caução de ${kz(s.caucao)} descontada`}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-right">
+                    <span className="block text-[15px] font-bold tabular-nums">{kz(s.por_pagar)}</span>
+                    <span className="block text-xs text-muted">por pagar</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <div className="card flex items-center justify-between gap-3 px-3.5 py-3">
+            <span className="text-[15px] font-semibold">Total por pagar</span>
+            <span className="text-[15px] font-bold tabular-nums">{kz(dados.total)}</span>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** O dia da recepção: chegadas, saídas, saldos por pagar, ocupação, quartos por limpar, pedidos online e o dinheiro do dia. */
 function Hoje() {
   const { dados: p, erro, recarregar } = useCarga(() => api.painel(), []);
   if (erro && !p) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
@@ -93,6 +156,8 @@ function Hoje() {
           </ul>
         )}
       </section>
+
+      <SaldosPorPagar />
 
       <p className="text-sm text-muted">
         {plural(p.quartos, "quarto disponível", "quartos disponíveis")}

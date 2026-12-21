@@ -230,6 +230,31 @@ export interface Painel {
   fecho: { fechado_em: string; por: string | null } | null;
 }
 
+/** Um hóspede em casa com conta por pagar se saísse hoje (o mesmo «A pagar» da conta do quarto). */
+export interface SaldoPorPagar {
+  id: string;
+  numero: number;
+  hospede: string;
+  telefone: string | null;
+  tipo: string;
+  quarto: string | null;
+  saida: string;
+  por_horas: boolean;
+  fim: string | null;
+  sai_hoje: boolean;
+  atrasada: boolean;
+  noites: number;
+  total: number;
+  caucao: number;
+  por_pagar: number;
+}
+
+export interface SaldosPorPagar {
+  hoje: string;
+  saldos: SaldoPorPagar[];
+  total: number;
+}
+
 export interface Fecho {
   dia: string;
   dinheiro: Dinheiro;
