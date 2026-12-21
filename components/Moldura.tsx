@@ -42,7 +42,7 @@ function Navegacao({ eu }: { eu: Eu }) {
     itens.push({ href: "/mapa", nome: "Mapa", activo: caminho === "/mapa" });
     itens.push({ href: "/reservas", nome: "Reservas", activo: caminho === "/reservas" || caminho === "/reserva" });
   }
-  itens.push({ href: "/limpeza", nome: "Limpeza", activo: caminho === "/limpeza" });
+  itens.push({ href: "/limpeza", nome: "Limpeza", activo: caminho === "/limpeza" || caminho === "/verificacoes" });
   if (eu.papel === "gerente") itens.push({ href: "/gestao", nome: "Gestão", activo: caminho.startsWith("/gestao") });
   if (itens.length < 2) return null;
   return (

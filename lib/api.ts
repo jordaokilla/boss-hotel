@@ -2,7 +2,7 @@
 import { supabase, supabasePublico } from "./supabase";
 import type {
   Cliente, Conta, Disponibilidade, DisponibilidadePublica, Eu, Fecho, FechoGuardado, Forma, Hospede, HotelPublico, Mapa,
-  MembroEquipa, Origem, Painel, Papel, SaldosPorPagar, PedidoFeito, ProdutoBoss, Quarto, QuartoLimpeza, Reserva, TipoQuarto, Limpeza, DocIdent,
+  ItemVerificacao, EstadoItem, MembroEquipa, Origem, Painel, ProblemasAbertos, VerificacoesDoDia, Papel, SaldosPorPagar, PedidoFeito, ProdutoBoss, Quarto, QuartoLimpeza, Reserva, TipoQuarto, Limpeza, DocIdent,
 } from "./tipos";
 
 /** Mensagem para a pessoa: a da base (já em português) ou uma genérica quando a falha é de rede. */
@@ -122,8 +122,22 @@ export const api = {
   checkout: (reserva: string, p: { forma?: Forma | null; cliente_id?: string | null; a_credito?: boolean }) => rpc<Conta>("checkout", { p_reserva: reserva, p }),
 
   // --- o dia
-  limpeza: () => rpc<QuartoLimpeza[]>("limpeza_lista"),
-  limpezaMarcar: (quarto: string, estado: Limpeza) => rpc<QuartoLimpeza[]>("limpeza_marcar", { p_quarto: quarto, p_estado: estado }),
+  /** A lista da limpeza com os problemas por resolver de cada quarto. */
+  limpeza: () => rpc<QuartoLimpeza[]>("limpeza_quartos"),
+  limpezaMarcar: async (quarto: string, estado: Limpeza) => {
+    await rpc<QuartoLimpeza[]>("limpeza_marcar", { p_quarto: quarto, p_estado: estado });
+    return rpc<QuartoLimpeza[]>("limpeza_quartos");
+  },
+  /** Verifica o quarto (uma resposta por item ligado) e marca-o limpo. */
+  limpezaVerificar: (quarto: string, respostas: { item: string; estado: EstadoItem; nota: string | null }[], nota: string | null) =>
+    rpc<{ verificacao: string; problemas: number; quartos: QuartoLimpeza[] }>("limpeza_verificar", { p_quarto: quarto, p_respostas: respostas, p_nota: nota }),
+  verificacaoItens: () => rpc<ItemVerificacao[]>("verificacao_itens"),
+  verificacaoItemGuardar: (id: string | null, nome: string, activo = true) =>
+    rpc<ItemVerificacao[]>("verificacao_item_guardar", { p_item: id, p_nome: nome, p_activo: activo }),
+  verificacaoItensOrdenar: (ids: string[]) => rpc<ItemVerificacao[]>("verificacao_itens_ordenar", { p_itens: ids }),
+  verificacoes: (dia?: string | null) => rpc<VerificacoesDoDia>("verificacoes", { p_dia: dia ?? null }),
+  problemasAbertos: () => rpc<ProblemasAbertos>("problemas_abertos"),
+  problemaResolver: (resposta: string) => rpc<ProblemasAbertos>("problema_resolver", { p_resposta: resposta }),
   painel: (dia?: string | null) => rpc<Painel>("painel", { p_dia: dia ?? null }),
   /** Hóspedes em casa com conta por pagar se saíssem hoje (o mesmo valor da conta do quarto). */
   saldosPorPagar: () => rpc<SaldosPorPagar>("saldos_por_pagar"),

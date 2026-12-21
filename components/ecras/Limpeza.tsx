@@ -1,16 +1,20 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
+import { AlertTriangle, ClipboardCheck } from "lucide-react";
 import { api } from "@/lib/api";
-import { hora } from "@/lib/formato";
+import { hora, plural } from "@/lib/formato";
 import type { Eu, Limpeza as EstadoLimpeza, QuartoLimpeza } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
+import { Folha } from "@/components/Folha";
 import { Erro, ErroDeCarga, LimpezaPill, useAccao, useCarga } from "@/components/comum";
+import { VerificarQuarto, textoProblemas } from "@/components/VerificarQuarto";
 
-/** O que cada papel pode marcar a partir do estado actual. */
-function accoes(eu: Eu, q: QuartoLimpeza): { estado: EstadoLimpeza; nome: string; forte?: boolean }[] {
-  const out: { estado: EstadoLimpeza; nome: string; forte?: boolean }[] = [];
-  if (q.limpeza === "sujo") out.push({ estado: "a_limpar", nome: "Comecei a limpar" }, { estado: "limpo", nome: "Está limpo", forte: true });
-  if (q.limpeza === "a_limpar") out.push({ estado: "limpo", nome: "Está limpo", forte: true });
+/** O que cada papel pode marcar a partir do estado actual. «verificar»: antes de ficar limpo, a verificação do quarto. */
+function accoes(eu: Eu, q: QuartoLimpeza): { estado: EstadoLimpeza; nome: string; forte?: boolean; verificar?: boolean }[] {
+  const out: { estado: EstadoLimpeza; nome: string; forte?: boolean; verificar?: boolean }[] = [];
+  if (q.limpeza === "sujo") out.push({ estado: "a_limpar", nome: "Comecei a limpar" }, { estado: "limpo", nome: "Está limpo", forte: true, verificar: true });
+  if (q.limpeza === "a_limpar") out.push({ estado: "limpo", nome: "Está limpo", forte: true, verificar: true });
   if (eu.papel !== "limpeza" && q.limpeza === "limpo") out.push({ estado: "sujo", nome: "Marcar por limpar" });
   if (eu.papel === "gerente" && q.limpeza !== "fora_servico") out.push({ estado: "fora_servico", nome: "Fora de serviço" });
   if (eu.papel === "gerente" && q.limpeza === "fora_servico") out.push({ estado: "limpo", nome: "Voltar ao serviço", forte: true });
@@ -22,49 +26,90 @@ function Limpeza({ eu }: { eu: Eu }) {
   const { dados, erro, recarregar, setDados } = useCarga(() => api.limpeza(), []);
   const a = useAccao();
   const [todos, setTodos] = useState(false);
+  const [aVerificar, setAVerificar] = useState<QuartoLimpeza | null>(null);
+  const [feito, setFeito] = useState<string | null>(null);
   if (erro && !dados) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
   if (!dados) return <Carregar />;
   const porLimpar = dados.filter((q) => q.limpeza === "sujo" || q.limpeza === "a_limpar").length;
+  const comProblemas = dados.filter((q) => (q.problemas?.length ?? 0) > 0).length;
   const lista = todos ? dados : dados.filter((q) => q.limpeza !== "limpo");
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="h-title">Limpeza</h1>
-        <p className="text-sm text-muted">{porLimpar === 0 ? "Todos os quartos estão limpos." : `${porLimpar} por limpar.`}</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="h-title">Limpeza</h1>
+          <p className="text-sm text-muted">
+            {porLimpar === 0 ? "Todos os quartos estão limpos." : `${porLimpar} por limpar.`}
+            {comProblemas > 0 && ` ${plural(comProblemas, "quarto com problemas", "quartos com problemas")}.`}
+          </p>
+        </div>
+        {eu.papel === "gerente" && (
+          <Link href="/verificacoes" className="btn btn-ghost btn-sm"><ClipboardCheck size={15} aria-hidden />Verificações</Link>
+        )}
       </div>
       <div className="flex gap-1.5" role="tablist">
         <button type="button" role="tab" aria-selected={!todos} className={`tab ${!todos ? "tab-on" : ""}`} onClick={() => setTodos(false)}>Por limpar ({porLimpar})</button>
         <button type="button" role="tab" aria-selected={todos} className={`tab ${todos ? "tab-on" : ""}`} onClick={() => setTodos(true)}>Todos ({dados.length})</button>
       </div>
       <Erro texto={a.erro} />
+      {feito && <p className="rounded-xl bg-success-soft px-4 py-3 text-sm font-medium text-success" role="status">{feito}</p>}
       {lista.length === 0 && <p className="text-sm text-muted">Nada por limpar. Bom trabalho!</p>}
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {lista.map((q) => (
-          <li key={q.id} className="card space-y-3 p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="font-display text-xl font-bold">Quarto {q.nome}</p>
-                <p className="text-sm text-muted">{q.tipo}{q.piso ? ` · piso ${q.piso}` : ""}</p>
+        {lista.map((q) => {
+          const problemas = q.problemas ?? [];
+          return (
+            <li key={q.id} className="card space-y-3 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-display text-xl font-bold">Quarto {q.nome}</p>
+                  <p className="text-sm text-muted">{q.tipo}{q.piso ? ` · piso ${q.piso}` : ""}</p>
+                </div>
+                <span className="flex flex-col items-end gap-1">
+                  <LimpezaPill estado={q.limpeza} />
+                  {problemas.length > 0 && (
+                    <span className="pill bg-danger-soft text-danger"><AlertTriangle size={12} aria-hidden />Com problemas</span>
+                  )}
+                </span>
               </div>
-              <LimpezaPill estado={q.limpeza} />
-            </div>
-            <p className="flex flex-wrap gap-1.5 text-xs">
-              {q.ocupado && <span className="pill">Ocupado</span>}
-              {q.sai_hoje && <span className="pill bg-accent-soft text-accent-text">Sai hoje</span>}
-              {q.chega_hoje && <span className="pill bg-accent-soft text-accent-text">Chega alguém hoje</span>}
-              {q.limpeza_em && <span className="text-muted">Mudou às {hora(q.limpeza_em)}</span>}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {accoes(eu, q).map((x) => (
-                <button key={x.estado} type="button" disabled={a.ocupado} className={`btn btn-sm ${x.forte ? "btn-primary" : "btn-ghost"}`}
-                  onClick={async () => { const r = await a.fazer(() => api.limpezaMarcar(q.id, x.estado)); if (r) setDados(r); }}>
-                  {x.nome}
-                </button>
-              ))}
-            </div>
-          </li>
-        ))}
+              {problemas.length > 0 && <p className="text-sm font-medium text-danger">{textoProblemas(problemas)}</p>}
+              <p className="flex flex-wrap gap-1.5 text-xs">
+                {q.ocupado && <span className="pill">Ocupado</span>}
+                {q.sai_hoje && <span className="pill bg-accent-soft text-accent-text">Sai hoje</span>}
+                {q.chega_hoje && <span className="pill bg-accent-soft text-accent-text">Chega alguém hoje</span>}
+                {q.limpeza_em && <span className="text-muted">Mudou às {hora(q.limpeza_em)}</span>}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {accoes(eu, q).map((x) => (
+                  <button key={x.estado} type="button" disabled={a.ocupado} className={`btn btn-sm min-h-11 ${x.forte ? "btn-primary" : "btn-ghost"}`}
+                    onClick={async () => {
+                      setFeito(null);
+                      if (x.verificar) { setAVerificar(q); return; }
+                      const r = await a.fazer(() => api.limpezaMarcar(q.id, x.estado));
+                      if (r) setDados(r);
+                    }}>
+                    {x.nome}
+                  </button>
+                ))}
+              </div>
+            </li>
+          );
+        })}
       </ul>
+      <Folha aberta={aVerificar !== null} titulo={aVerificar ? `Verificar o quarto ${aVerificar.nome}` : ""} onFechar={() => setAVerificar(null)}>
+        {aVerificar && (
+          <VerificarQuarto
+            key={aVerificar.id}
+            quarto={aVerificar}
+            onFeito={(r) => {
+              setDados(r.quartos);
+              setFeito(r.problemas > 0
+                ? `Quarto ${aVerificar.nome} limpo, com ${plural(r.problemas, "problema registado", "problemas registados")}. A recepção vai ser avisada.`
+                : `Quarto ${aVerificar.nome} limpo e verificado. Está tudo OK.`);
+              setAVerificar(null);
+            }}
+          />
+        )}
+      </Folha>
     </div>
   );
 }

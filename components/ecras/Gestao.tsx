@@ -1,13 +1,13 @@
 "use client";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useState } from "react";
-import { Copy, ExternalLink, Plus } from "lucide-react";
+import { ChevronDown, ChevronUp, Copy, ExternalLink, Pencil, Plus } from "lucide-react";
 import { api } from "@/lib/api";
 import { enderecoPublico } from "@/lib/config";
 import { EQUIPA_NO_BOSS, ordemNaEquipa } from "@/lib/casas";
 import { PAPEL, kz } from "@/lib/formato";
 import { useSessao } from "@/lib/sessao";
-import type { Eu, Papel, ProdutoBoss, Quarto, TipoQuarto } from "@/lib/tipos";
+import type { Eu, ItemVerificacao, Papel, ProdutoBoss, Quarto, TipoQuarto } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
 import { Erro, ErroDeCarga, LimpezaPill, useAccao, useCarga } from "@/components/comum";
@@ -242,6 +242,74 @@ function Quartos() {
   );
 }
 
+function FormItem({ item, onFeito }: { item: ItemVerificacao | null; onFeito: (l: ItemVerificacao[]) => void }) {
+  const [nome, setNome] = useState(item?.nome ?? "");
+  const [activo, setActivo] = useState(item?.activo ?? true);
+  const a = useAccao();
+  return (
+    <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); const r = await a.fazer(() => api.verificacaoItemGuardar(item?.id ?? null, nome, activo)); if (r) onFeito(r); }}>
+      <div>
+        <label className="field-label" htmlFor="vi-nome">Nome do item</label>
+        <input id="vi-nome" className="field" placeholder="Roupão, chinelos, chaleira…" value={nome} onChange={(e) => setNome(e.target.value)} maxLength={80} required />
+        <p className="hint">Escreva o que a limpeza tem de conferir. Cada item responde-se com «OK», «Falta» ou «Avariado».</p>
+      </div>
+      {item && (
+        <label className="flex items-start gap-3 text-[15px]">
+          <input type="checkbox" className="mt-1 h-5 w-5" checked={activo} onChange={(e) => setActivo(e.target.checked)} />
+          <span>Ligado<span className="block text-sm text-muted">Desligado, deixa de aparecer na verificação. As verificações antigas ficam como estavam.</span></span>
+        </label>
+      )}
+      <Erro texto={a.erro} />
+      <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado}>Guardar</button>
+    </form>
+  );
+}
+
+/** A lista que a limpeza confere em cada quarto antes de o marcar como limpo. */
+function Verificacao() {
+  const { dados, erro, recarregar, setDados } = useCarga(() => api.verificacaoItens(), []);
+  const [item, setItem] = useState<ItemVerificacao | null | "novo">(null);
+  const a = useAccao();
+  if (erro && !dados) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
+  if (!dados) return <Carregar />;
+  const mover = async (n: number, para: number) => {
+    const ids = dados.map((i) => i.id);
+    [ids[n], ids[para]] = [ids[para], ids[n]];
+    const r = await a.fazer(() => api.verificacaoItensOrdenar(ids));
+    if (r) setDados(r);
+  };
+  const ligados = dados.filter((i) => i.activo).length;
+  return (
+    <div className="max-w-2xl space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-display text-lg font-bold">Verificação dos quartos ({ligados})</h2>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setItem("novo")}><Plus size={15} aria-hidden />Item</button>
+      </div>
+      <p className="text-sm text-muted">
+        Quando marca um quarto como limpo, a limpeza confere estes itens e responde «OK», «Falta» ou «Avariado» a cada um.
+        Os problemas aparecem em Verificações e avisam a recepção. Mude a ordem com as setas; para tirar um item, desligue-o.
+      </p>
+      <Erro texto={a.erro} />
+      <ul className="card divide-y divide-line px-2">
+        {dados.map((i, n) => (
+          <li key={i.id} className="flex items-center gap-1 py-1.5">
+            <button type="button" className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left" onClick={() => setItem(i)} aria-label={`Mudar «${i.nome}»`}>
+              <span className={`min-w-0 break-words py-1 text-[15px] ${i.activo ? "font-semibold" : "text-muted line-through"}`}>{i.nome}</span>
+              {!i.activo && <span className="pill shrink-0">Desligado</span>}
+              <Pencil size={14} aria-hidden className="ml-auto shrink-0 text-muted" />
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm min-h-11 min-w-11 px-0" aria-label={`Subir «${i.nome}»`} disabled={a.ocupado || n === 0} onClick={() => mover(n, n - 1)}><ChevronUp size={16} aria-hidden /></button>
+            <button type="button" className="btn btn-ghost btn-sm min-h-11 min-w-11 px-0" aria-label={`Descer «${i.nome}»`} disabled={a.ocupado || n === dados.length - 1} onClick={() => mover(n, n + 1)}><ChevronDown size={16} aria-hidden /></button>
+          </li>
+        ))}
+      </ul>
+      <Folha aberta={item !== null} titulo={item === "novo" ? "Novo item" : "Item da verificação"} onFechar={() => setItem(null)}>
+        {item !== null && <FormItem item={item === "novo" ? null : item} onFeito={(l) => { setDados(l); setItem(null); }} />}
+      </Folha>
+    </div>
+  );
+}
+
 function Equipa({ eu }: { eu: Eu }) {
   const { dados, erro, recarregar, setDados } = useCarga(() => api.equipa(), []);
   const a = useAccao();
@@ -273,7 +341,7 @@ function Equipa({ eu }: { eu: Eu }) {
   );
 }
 
-const ABAS = { hotel: "Hotel", online: "Reserva online", quartos: "Quartos", equipa: "Equipa" } as const;
+const ABAS = { hotel: "Hotel", online: "Reserva online", quartos: "Quartos", verificacao: "Verificação", equipa: "Equipa" } as const;
 type Aba = keyof typeof ABAS;
 
 function Gestao({ eu }: { eu: Eu }) {
@@ -296,6 +364,7 @@ function Gestao({ eu }: { eu: Eu }) {
       )}
       {aba === "online" && <ReservaOnline eu={eu} />}
       {aba === "quartos" && <Quartos />}
+      {aba === "verificacao" && <Verificacao />}
       {aba === "equipa" && <Equipa eu={eu} />}
     </div>
   );

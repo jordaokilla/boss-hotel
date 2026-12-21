@@ -21,6 +21,8 @@ export const ESTADO_RESERVA = {
 
 export const ORIGEM = { balcao: "Balcão", telefone: "Telefone", email: "Email", online: "Online", outro: "Outro" } as const;
 
+export const ESTADO_ITEM = { ok: "OK", falta: "Falta", avariado: "Avariado" } as const;
+
 export const LIMPEZA = { limpo: "Limpo", sujo: "Por limpar", a_limpar: "A limpar", fora_servico: "Fora de serviço" } as const;
 
 export const DOCUMENTO = {

@@ -21,6 +21,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   do BOSS.
 - Reserva online: `/reservar/<código>` (sem login) e o mesmo formulário dentro do website do hotel com
   `/incorporar.js`. O Progressier nunca aparece nessas páginas.
+- Verificação dos quartos: ao marcar um quarto como limpo, a limpeza responde à lista do hotel («OK», «Falta» ou
+  «Avariado»; Gestão › Verificação) por `hotel.limpeza_verificar`. Os problemas ficam por resolver até a recepção ou o
+  gerente os marcarem como resolvidos (ou até uma verificação seguinte dizer «OK») e aparecem em `/verificacoes` e no
+  ecrã Hoje. O relatório do dia é só do gerente.
 - Português de Angola formal, com palavras simples.
 - As provas da base correm em `base-de-testes/provas_*.mjs`, contra a base de testes (`01c_facturacao_credito.sql`
   traz para lá as regras de recibos e notas de crédito da produção).
@@ -30,7 +34,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - A aplicação «Boss Hotel» no Progressier tem o código `WqWDQhAOiMKPrQTN6AGg`. Na Vercel, a variável
   `NEXT_PUBLIC_PROGRESSIER_ID` de produção leva esse código; sem ela a aplicação usa o manifesto e o service worker
   próprios.
-- Os avisos (pedido online → recepção e gerentes; quarto por limpar → limpeza) saem da função `hotel-avisos` do
+- Os avisos (pedido online → recepção e gerentes; quarto por limpar → limpeza; quarto com problemas na verificação
+  da limpeza → recepção e gerentes) saem da função `hotel-avisos` do
   repositório appbossao, com a chave `PROGRESSIER_HOTEL_API_KEY` nos segredos das funções do projecto appbossao.
   Nunca `PROGRESSIER_API_KEY` (é a do BOSS) nem a do restaurante: o Progressier entrega na aplicação da chave.
 

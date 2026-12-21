@@ -211,7 +211,60 @@ export interface QuartoLimpeza {
   ocupado: boolean;
   sai_hoje: boolean;
   chega_hoje: boolean;
+  /** Problemas por resolver da última verificação (só o item e o estado). */
+  problemas?: { item: string; estado: Exclude<EstadoItem, "ok"> }[];
+  verificado_em?: string | null;
 }
+
+/** Resposta a um item da verificação do quarto. */
+export type EstadoItem = "ok" | "falta" | "avariado";
+
+/** Item da lista de verificação (Gestão › Verificação). A limpeza e a recepção só recebem os ligados. */
+export interface ItemVerificacao { id: string; nome: string; ordem: number; activo: boolean }
+
+export interface RespostaVerificacao {
+  id: string;
+  item: string;
+  estado: EstadoItem;
+  nota: string | null;
+  resolvido_em: string | null;
+  resolvido_por: string | null;
+  /** Resolvido porque uma verificação seguinte respondeu «OK». */
+  resolvido_na_verificacao: boolean;
+}
+
+export interface Verificacao {
+  id: string;
+  quarto_id: string;
+  quarto: string;
+  piso: string | null;
+  tipo: string;
+  feito_em: string;
+  por: string | null;
+  nota: string | null;
+  problemas: number;
+  respostas: RespostaVerificacao[];
+}
+
+export interface VerificacoesDoDia { dia: string; hoje: string; verificacoes: Verificacao[] }
+
+/** Um problema por resolver: o mais recente de cada quarto e item. */
+export interface ProblemaAberto {
+  id: string;
+  quarto_id: string;
+  quarto: string;
+  piso: string | null;
+  item: string;
+  estado: Exclude<EstadoItem, "ok">;
+  nota: string | null;
+  desde: string;
+  visto_em: string;
+  por: string | null;
+  vezes: number;
+  fora_servico: boolean;
+}
+
+export interface ProblemasAbertos { quartos: number; problemas: ProblemaAberto[] }
 
 export interface Dinheiro { numerario: number; multicaixa: number; transferencia: number; devolvido: number; facturado: number; a_credito: number }
 

@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { BedDouble, CalendarCheck, DoorOpen, LogIn, LogOut, Receipt, Sparkles, Wallet } from "lucide-react";
+import { AlertTriangle, BedDouble, CalendarCheck, DoorOpen, LogIn, LogOut, Receipt, Sparkles, Wallet } from "lucide-react";
 import { api } from "@/lib/api";
 import { data, hora, kz, plural } from "@/lib/formato";
 import type { SaldoPorPagar } from "@/lib/tipos";
@@ -82,6 +82,9 @@ function SaldosPorPagar() {
 /** O dia da recepção: chegadas, saídas, saldos por pagar, ocupação, quartos por limpar, pedidos online e o dinheiro do dia. */
 function Hoje() {
   const { dados: p, erro, recarregar } = useCarga(() => api.painel(), []);
+  // Os quartos com problemas da verificação da limpeza (se falhar, o resto do ecrã continua).
+  const problemas = useCarga(() => api.problemasAbertos(), []);
+  const comProblemas = problemas.dados?.quartos ?? 0;
   if (erro && !p) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
   if (!p) return <Carregar />;
   const dinheiro = p.dinheiro.numerario + p.dinheiro.multicaixa + p.dinheiro.transferencia;
@@ -98,6 +101,13 @@ function Hoje() {
       {p.pedidos_online > 0 && (
         <Link href="/reservas?aba=online" className="card flex items-center justify-between gap-3 border-accent bg-accent-soft p-4 text-accent-text">
           <span className="font-semibold">{plural(p.pedidos_online, "pedido de reserva online por responder", "pedidos de reserva online por responder")}</span>
+          <span className="text-sm font-bold">Ver</span>
+        </Link>
+      )}
+
+      {comProblemas > 0 && (
+        <Link href="/verificacoes" className="card flex items-center justify-between gap-3 border-danger/40 bg-danger-soft p-4 text-danger">
+          <span className="flex items-center gap-2 font-semibold"><AlertTriangle size={18} aria-hidden />Quartos com problemas ({comProblemas})</span>
           <span className="text-sm font-bold">Ver</span>
         </Link>
       )}
@@ -162,6 +172,7 @@ function Hoje() {
       <p className="text-sm text-muted">
         {plural(p.quartos, "quarto disponível", "quartos disponíveis")}
         {p.fora_servico > 0 && ` · ${plural(p.fora_servico, "fora de serviço", "fora de serviço")}`}
+        {" · "}<Link href="/verificacoes" className="font-semibold underline">Verificação dos quartos</Link>
       </p>
     </div>
   );
