@@ -180,6 +180,8 @@ export const api = {
     rpc<RespostaSemRede & { problemas: number; quartos: QuartoLimpeza[] }>("limpeza_verificar_sem_rede", { p_envio: envio, p_quarto: quarto, p_respostas: respostas, p_nota: nota, p_feita_em: feitaEm, p_aparelho: aparelho }),
   reservaSemRede: (envio: string, p: DadosReserva, feitaEm: string, aparelho: string) =>
     rpc<RespostaSemRede & { reserva: Reserva | null }>("reserva_sem_rede", { p_envio: envio, p, p_feita_em: feitaEm, p_aparelho: aparelho }),
+  checkinSemRede: (envio: string, reserva: string, p: DadosFicha, feitaEm: string, aparelho: string) =>
+    rpc<RespostaSemRede>("checkin_sem_rede", { p_envio: envio, p_reserva: reserva, p, p_feita_em: feitaEm, p_aparelho: aparelho }),
   copiaReservas: (aparelho: string, dias = 120) => rpc<CopiaReservas>("copia_reservas", { p_aparelho: aparelho, p_dias: dias }),
   aparelhoReservasDefinir: (aparelho: string | null, nome?: string | null) => rpc<CopiaReservas>("aparelho_reservas_definir", { p_aparelho: aparelho, p_nome: nome ?? null }),
   enviosAvisos: () => rpc<AvisoSemRede[]>("envios_avisos"),

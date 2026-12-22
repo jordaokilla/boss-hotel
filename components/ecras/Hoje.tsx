@@ -102,7 +102,7 @@ function FeitasSemInternet() {
           <li key={x.envio} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-line p-3">
             <span className="min-w-0 flex-1">
               <span className="block text-[15px] font-semibold">
-                {x.accao === "reserva" ? `Reserva de ${x.hospede ?? "hóspede"}` : "Limpeza"}
+                {x.accao === "reserva" ? `Reserva de ${x.hospede ?? "hóspede"}` : x.accao === "checkin" ? `Check-in de ${x.hospede ?? "hóspede"}` : "Limpeza"}
                 {x.estado === "sem_lugar" ? " · sem lugar" : x.estado === "quarto_mudado" ? " · outro quarto" : " · não ficou feita"}
               </span>
               {x.mensagem && <span className="block text-sm">{x.mensagem}</span>}

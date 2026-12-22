@@ -22,7 +22,7 @@ export function FaixaSemRede({ papel }: { papel: Papel }) {
   const feitas = fila.filter((a) => a.estado === "feito");
   const oQue = papel === "limpeza"
     ? "Pode continuar a marcar os quartos: fica guardado neste aparelho e segue sozinho quando a ligação voltar."
-    : "Pode consultar o que estava guardado e marcar a limpeza; as reservas só no aparelho escolhido pelo gerente. Tudo segue sozinho quando a ligação voltar.";
+    : "Pode consultar o que estava guardado, marcar a limpeza e fazer o check-in das reservas com quarto; reservas novas só no aparelho escolhido pelo gerente. Tudo segue sozinho quando a ligação voltar.";
 
   if (ligado && pendentes.length === 0 && problemas.length === 0 && feitas.length === 0) return null;
 

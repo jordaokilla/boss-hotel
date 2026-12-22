@@ -60,5 +60,12 @@ export function fixtures(hoje, papel = "recepcao") {
       ...reservas.map((r) => ({ id: r.id, fim: null, horas: null, saida: r.saida, estado: r.estado, inicio: null, numero: r.numero, entrada: r.entrada, hospede: r.hospede.nome, pessoas: r.adultos, relogio: null, tipo_id: r.tipo_id, por_horas: false, quarto_id: r.quarto_id }))],
     livres_por_dia: TIPOS.map((t) => ({ tipo: t.nome, tipo_id: t.tipo_id, dias: Array.from({ length: 14 }, (_, i) => livres(dia(hoje, i), dia(hoje, i + 1), t.tipo_id).length) })),
   };
-  return { eu, limpeza_quartos, reservas, copia_reservas, painel, saldos_por_pagar, verificacao_itens, disponibilidade, mapa, problemas_abertos: { quartos: 0, problemas: [] }, envios_avisos: [], pedidos_online: [], verificacoes: [], tipos: TIPOS.map((t) => ({ id: t.tipo_id, ...t, activo: true, visivel_online: true })), quartos: QUARTOS.map((q) => ({ ...q, tipo: nomeTipo[q.tipo_id], activo: true })) };
+  const conta = (id) => {
+    const r = reservas.find((x) => x.id === id);
+    if (!r) return null;
+    return { ...r, ficha: { morada: null, documento: null, nascimento: null, nacionalidade: null, documento_tipo: "passaporte" }, caucao: 0, caucao_cliente: null,
+      linhas: [{ id: null, taxa: 14, preco: 40000, total: r.total, isencao: null, descricao: `Alojamento · ${r.tipo} · quarto ${r.quarto}`, product_id: "p-aloj", quantidade: r.noites }],
+      por_pagar: r.total, total_conta: r.total, checkin_em: null, checkout_em: null, documentos: [], se_sair_hoje: { total: r.preco_noite, noites: 1, devolver: 0, por_pagar: r.preco_noite } };
+  };
+  return { eu, conta, limpeza_quartos, reservas, copia_reservas, painel, saldos_por_pagar, verificacao_itens, disponibilidade, mapa, problemas_abertos: { quartos: 0, problemas: [] }, envios_avisos: [], pedidos_online: [], verificacoes: [], tipos: TIPOS.map((t) => ({ id: t.tipo_id, ...t, activo: true, visivel_online: true })), quartos: QUARTOS.map((q) => ({ ...q, tipo: nomeTipo[q.tipo_id], activo: true })) };
 }

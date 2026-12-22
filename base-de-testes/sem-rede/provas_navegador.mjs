@@ -44,6 +44,8 @@ async function contexto(browser, papel, { escuro = false, largura = 390 } = {}) 
       case "mapa": return json(F.mapa);
       case "disponibilidade": return json(F.disponibilidade(args.p_entrada, args.p_saida));
       case "copia_reservas": return json({ ...F.copia_reservas, aparelho: papel === "recepcao" ? { nome: "Balcão da recepção", este: true, definido_em: new Date().toISOString() } : null });
+      case "conta": return json(F.conta(args.p_reserva));
+      case "checkin_sem_rede": return json(envio("checkin", { reserva_id: args.p_reserva }));
       case "envios_avisos": return json(estado.avisos);
       case "envio_visto": estado.avisos = estado.avisos.filter((a) => a.envio !== args.p_envio); return json(null);
       case "limpeza_sem_rede": return json(envio("limpeza_marcar", { quarto_id: args.p_quarto }));
@@ -85,6 +87,10 @@ try {
   ok(nCache >= 10, "o service worker guardou as páginas e os ficheiros", `ficheiros na cache: ${nCache}`);
   for (const c of ["/reservas", "/limpeza", "/mapa"]) { await p.goto(`${BASE}${c}`); await p.waitForLoadState("networkidle"); }
   await p.goto(`${BASE}/hoje`); await p.getByText("Grace Mendes").first().waitFor();
+  // a ficha da chegada de hoje fica copiada sozinha (para o check-in sem internet)
+  for (let i = 0; i < 40 && !R.estado.chamadas.some((c) => c.fn === "conta"); i++) await espera(250);
+  ok(R.estado.chamadas.some((c) => c.fn === "conta" && c.args.p_reserva === "r-6875"), "a ficha da chegada de hoje é copiada para o aparelho");
+  await espera(500);
 
   await R.offline(true);
   await p.reload();
@@ -114,6 +120,21 @@ try {
   ok(await p.getByText("Ana Prova Sem Rede").isVisible(), "a provisória aparece na lista, por enviar");
   await foto(p, "04-lista-com-provisoria");
 
+  // check-in sem internet da chegada de hoje (quarto atribuído)
+  await p.goto(`${BASE}/reserva?r=r-6875`).catch(() => {});
+  await p.getByRole("button", { name: "Fazer o check-in" }).waitFor({ timeout: 15000 });
+  await p.getByRole("button", { name: "Fazer o check-in" }).click();
+  await p.getByText(/o check-in fica guardado neste aparelho/).waitFor({ timeout: 5000 });
+  ok(await p.locator("#ci-quarto").isDisabled(), "sem internet o quarto é o da reserva");
+  await p.getByLabel("Número do documento").fill("N1234567");
+  await foto(p, "13-checkin-sem-internet");
+  await p.getByRole("button", { name: "Guardar o check-in" }).click();
+  await p.getByText(/Check-in de Grace Mendes guardado neste aparelho/).waitFor({ timeout: 8000 });
+  ok(await p.getByText("Check-in por enviar").isVisible(), "a reserva mostra «Check-in por enviar»");
+  await foto(p, "14-checkin-guardado");
+  await p.getByRole("link", { name: /Reservas/ }).first().click();
+  await p.waitForURL(/\/reservas/); await p.getByText("Grace Mendes").first().waitFor({ timeout: 15000 });
+
   // arranque a frio sem internet (aba nova)
   const p2 = await R.ctx.newPage();
   await p2.goto(`${BASE}/mapa`).catch((e) => console.log("  goto", e.message));
@@ -122,13 +143,15 @@ try {
   await foto(p2, "05-mapa-arranque-a-frio");
   await p2.close();
 
-  ok(!R.estado.chamadas.some((c) => c.fn === "reserva_sem_rede"), "nada foi enviado enquanto não havia internet");
+  ok(!R.estado.chamadas.some((c) => c.fn === "reserva_sem_rede" || c.fn === "checkin_sem_rede"), "nada foi enviado enquanto não havia internet");
   await R.offline(false);
   await p.getByText(/precisa da sua atenção/).first().waitFor({ timeout: 40000 }).catch(() => {});
   ok(await p.getByText(/precisa da sua atenção/).first().isVisible().catch(() => false), "a faixa avisa que uma acção precisa de atenção");
   await p.getByRole("button", { name: "Ver" }).or(p.getByRole("link", { name: "Ver" })).first().click().catch((e) => console.log("  ver:", e.message));
   const envios = R.estado.chamadas.filter((c) => c.fn === "reserva_sem_rede");
   ok(envios.length === 1, "ao voltar a internet a reserva é enviada uma só vez", `envios: ${envios.length}`);
+  const ci = R.estado.chamadas.filter((c) => c.fn === "checkin_sem_rede");
+  ok(ci.length === 1 && ci[0].args.p_reserva === "r-6875" && ci[0].args.p?.documento === "N1234567" && ci[0].args.p?.quarto_id, "o check-in é enviado uma vez, com a ficha e o quarto", JSON.stringify(ci[0]?.args ?? {}).slice(0, 200));
   ok(envios[0]?.args?.p_aparelho && envios[0]?.args?.p_feita_em && envios[0]?.args?.p_envio, "leva o número do envio, a hora e o aparelho", JSON.stringify(envios[0]?.args ?? {}).slice(0, 200));
   ok(await p.getByText(/quarto 202/).first().isVisible().catch(() => false), "o aviso do quarto mudado aparece");
   await foto(p, "06-aviso-quarto-mudado");

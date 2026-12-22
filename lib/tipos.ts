@@ -347,7 +347,7 @@ export interface PedidoFeito { numero: number; hotel: string; tipo: string; entr
 /** Resposta da base a uma acção feita sem internet (hotel.*_sem_rede). */
 export interface RespostaSemRede {
   envio: string;
-  accao: "limpeza_marcar" | "limpeza_verificar" | "reserva";
+  accao: "limpeza_marcar" | "limpeza_verificar" | "reserva" | "checkin";
   /** feito; ultrapassado (o quarto mudou depois); quarto_mudado (outro quarto); sem_lugar; recusado. */
   estado: "feito" | "ultrapassado" | "quarto_mudado" | "sem_lugar" | "recusado";
   mensagem: string | null;

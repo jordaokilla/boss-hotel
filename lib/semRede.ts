@@ -5,17 +5,18 @@
  *  - Âmbito: as cópias e a fila são da pessoa e do hotel (estabelecimento).
  *  - Leituras com cópia: Hoje, saldos, problemas, limpeza, lista da verificação, reservas dos próximos 60 dias, mapa,
  *    ficha de cada reserva aberta, e a cópia para reservar (tipos, preços, quartos e reservas de 120 dias).
- *  - Acções que se fazem sem internet: marcar a limpeza, verificar o quarto e, no aparelho escolhido pelo gerente,
- *    fazer reservas provisórias. Tudo o resto (check-in, check-out, caução, contas) precisa de ligação.
+ *  - Acções que se fazem sem internet: marcar a limpeza, verificar o quarto, o check-in de uma reserva confirmada com
+ *    quarto atribuído (a ficha das chegadas do dia fica copiada) e, no aparelho escolhido pelo gerente, reservas
+ *    provisórias. Tudo o resto (check-out, caução, contas, facturas) precisa de ligação.
  */
-import { api, eFalhaDeRede, type DadosReserva } from "./api";
+import { api, eFalhaDeRede, type DadosFicha, type DadosReserva } from "./api";
 import { SUPABASE_KEY, SUPABASE_URL } from "./config";
 import { hojeEmLuanda, somaDias } from "./formato";
-import { apagarCopias, definirAmbito } from "./sem-rede/copias";
+import { apagarCopias, definirAmbito, guardarCopia } from "./sem-rede/copias";
 import { apagarFila, definirFalhaDeRede, definirSessaoTerminada, fazer, mudouAmbito, porEnviar, registarEnviador, filaActual, type Accao, type RespostaEnvio } from "./sem-rede/fila";
 import { definirSonda, estaLigado } from "./sem-rede/ligacao";
 import { lerComCopia } from "./sem-rede/react";
-import type { CopiaReservas, Disponibilidade, Eu, EstadoItem, Limpeza, QuartoLimpeza, Reserva, RespostaSemRede } from "./tipos";
+import type { Conta, CopiaReservas, Disponibilidade, Eu, EstadoItem, Limpeza, Painel, QuartoLimpeza, Reserva, RespostaSemRede } from "./tipos";
 
 // ------------------------------------------------------------------ aparelho e âmbito
 
@@ -136,6 +137,17 @@ async function aquecer(eu: Eu) {
   for (const [chave, ler] of leituras) {
     try { await comCopia(chave, ler); } catch { /* fica a cópia anterior */ }
   }
+  // A ficha das chegadas do dia com quarto atribuído: sem internet ainda se faz o check-in delas.
+  if (eu.papel === "gerente" || eu.papel === "recepcao") {
+    try {
+      const { dados: painel, copiaEm } = await comCopia(CHAVES.painel, () => api.painel());
+      if (copiaEm === null) {
+        for (const c of (painel as Painel).chegadas.filter((x) => x.quarto)) {
+          try { await comCopia(CHAVES.conta(c.id), () => api.conta(c.id)); } catch { /* fica a anterior */ }
+        }
+      }
+    } catch { /* sem painel */ }
+  }
 }
 
 // ------------------------------------------------------------------ enviadores
@@ -152,6 +164,7 @@ const resposta = (r: RespostaSemRede): RespostaEnvio => ({ estado: ESTADO_FILA[r
 
 export interface ArgsLimpeza { quarto: string; estado: Limpeza; nome: string }
 export interface ArgsVerificar { quarto: string; nome: string; respostas: { item: string; estado: EstadoItem; nota: string | null }[]; nota: string | null }
+export interface ArgsCheckin { reserva: string; p: DadosFicha; resumo: { hospede: string; quarto: string | null } }
 export interface ArgsReserva { p: DadosReserva; resumo: { hospede: string; tipo: string; quarto: string | null; total: number } }
 
 registarEnviador("limpeza_marcar", async (a) => {
@@ -165,6 +178,11 @@ registarEnviador("limpeza_verificar", async (a) => {
 registarEnviador("reserva", async (a) => {
   const x = a as Accao<ArgsReserva>;
   return resposta(await api.reservaSemRede(x.id, x.args.p, x.feita_em, aparelhoId()));
+});
+
+registarEnviador("checkin", async (a) => {
+  const x = a as Accao<ArgsCheckin>;
+  return resposta(await api.checkinSemRede(x.id, x.args.reserva, x.args.p, x.feita_em, aparelhoId()));
 });
 
 const LIMPEZA_TEXTO: Record<Limpeza, string> = { limpo: "limpo", sujo: "por limpar", a_limpar: "a limpar", fora_servico: "fora de serviço" };
@@ -186,6 +204,22 @@ export async function reservarSemRede(args: ArgsReserva) {
   const { p, resumo } = args;
   const r = await fazer<ArgsReserva>("reserva", args, `Reserva de ${resumo.hospede}, ${p.entrada.slice(8, 10)}/${p.entrada.slice(5, 7)} a ${p.saida.slice(8, 10)}/${p.saida.slice(5, 7)}`);
   return { ...r, reserva: (r.resposta?.resultado as { reserva?: Reserva | null } | undefined)?.reserva ?? null };
+}
+
+/**
+ * Check-in sem internet de uma reserva confirmada com quarto atribuído: fica na fila e a cópia da ficha passa a
+ * «em casa», para o ecrã mostrar o que a recepção fez. Com internet, usa-se o check-in de sempre.
+ */
+export async function checkinSemRede(c: Conta, p: DadosFicha) {
+  const args: ArgsCheckin = { reserva: c.id, p: { ...p, quarto_id: c.quarto_id }, resumo: { hospede: c.hospede.nome, quarto: c.quarto } };
+  const r = await fazer<ArgsCheckin>("checkin", args, `Check-in de ${c.hospede.nome}${c.quarto ? `, quarto ${c.quarto}` : ""}`);
+  if (!r.resposta) await guardarCopia(CHAVES.conta(c.id), { ...c, estado: "em_casa" });
+  return r;
+}
+
+/** Os check-ins deste aparelho ainda por enviar. */
+export function checkinsPorEnviar(fila: Accao[] = filaActual()): Accao<ArgsCheckin>[] {
+  return porEnviar(fila).filter((a) => a.tipo === "checkin") as Accao<ArgsCheckin>[];
 }
 
 // ------------------------------------------------------------------ o que está por enviar, no ecrã

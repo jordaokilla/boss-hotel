@@ -363,7 +363,8 @@ function SemInternet() {
           <li>A aplicação abre neste aparelho com a última cópia dos dados (o dia, as reservas, o mapa e a limpeza), com o aviso «sem internet».</li>
           <li>A limpeza continua a marcar os quartos e a verificá-los. Tudo segue sozinho quando a ligação voltar.</li>
           <li>As reservas só se fazem num aparelho: o que escolher aqui. Ficam provisórias e o BOSS confirma-as quando a ligação voltar; se o quarto entretanto tiver sido dado, dá outro do mesmo tipo e avisa no ecrã Hoje.</li>
-          <li>Check-in, check-out, caução, contas e facturas precisam de internet.</li>
+          <li>O check-in de uma reserva confirmada com quarto atribuído faz-se em qualquer aparelho da recepção, no quarto da reserva. As fichas das chegadas do dia ficam guardadas sozinhas.</li>
+          <li>Check-out, caução, contas e facturas precisam de internet.</li>
         </ul>
         <p className="text-sm text-muted">Para a aplicação abrir sem internet, cada aparelho tem de a ter aberto antes com ligação. Instale-a no ecrã inicial e não limpe os dados do navegador enquanto houver coisas por enviar.</p>
       </section>
