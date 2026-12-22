@@ -122,13 +122,16 @@ function ReservaOnline({ eu }: { eu: Eu }) {
   );
 }
 
-function FormTipo({ tipo, onFeito }: { tipo: TipoQuarto | null; onFeito: (l: TipoQuarto[]) => void }) {
+function FormTipo({ tipo, tipos, onFeito }: { tipo: TipoQuarto | null; tipos: TipoQuarto[]; onFeito: (l: TipoQuarto[]) => void }) {
   const produtos = useCarga(() => api.produtosBoss(), []);
-  const [f, setF] = useState({ nome: tipo?.nome ?? "", descricao: tipo?.descricao ?? "", capacidade: String(tipo?.capacidade ?? 2), product: tipo?.product_id ?? "", visivel_online: tipo?.visivel_online ?? true, activo: tipo?.activo ?? true });
+  const [f, setF] = useState({ nome: tipo?.nome ?? "", descricao: tipo?.descricao ?? "", capacidade: String(tipo?.capacidade ?? 2), product: tipo?.product_id ?? "", visivel_online: tipo?.visivel_online ?? true, activo: tipo?.activo ?? true, usa: tipo?.usa_quartos_de ?? "", limite: tipo?.limite_noite ? String(tipo.limite_noite) : "" });
   const a = useAccao();
   const lista: ProdutoBoss[] = produtos.dados ?? [];
+  // Pode usar os quartos de um tipo activo com quartos próprios (nunca de si próprio nem de um que já usa os de outro).
+  const grupos = tipos.filter((t) => t.id !== tipo?.id && t.activo && !t.usa_quartos_de);
+  const usaNome = grupos.find((t) => t.id === f.usa)?.nome;
   return (
-    <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); const r = await a.fazer(() => api.tipoGuardar({ id: tipo?.id ?? null, product: f.product, nome: f.nome, descricao: f.descricao, capacidade: Number(f.capacidade), visivel_online: f.visivel_online, activo: f.activo })); if (r) onFeito(r); }}>
+    <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); const r = await a.fazer(() => api.tipoGuardar({ id: tipo?.id ?? null, product: f.product, nome: f.nome, descricao: f.descricao, capacidade: Number(f.capacidade), visivel_online: f.visivel_online, activo: f.activo, usa_quartos_de: f.usa || null, limite_noite: f.usa && f.limite ? Number(f.limite) : null })); if (r) onFeito(r); }}>
       <div><label className="field-label" htmlFor="t-nome">Nome</label><input id="t-nome" className="field" placeholder="Duplo, Suite, Twin…" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} maxLength={80} required /></div>
       <div>
         <label className="field-label" htmlFor="t-prod">Preço da noite (produto do BOSS)</label>
@@ -139,6 +142,25 @@ function FormTipo({ tipo, onFeito }: { tipo: TipoQuarto | null; onFeito: (l: Tip
         <p className="hint">O preço, o IVA e a isenção são os do produto. Crie um produto (serviço) por tipo de quarto no BOSS, em Produtos.</p>
       </div>
       <div><label className="field-label" htmlFor="t-cap">Pessoas no máximo</label><input id="t-cap" type="number" min={1} max={20} className="field" value={f.capacidade} onChange={(e) => setF({ ...f, capacidade: e.target.value })} required /></div>
+      <div>
+        <label className="field-label" htmlFor="t-usa">Quartos</label>
+        <select id="t-usa" className="field" value={f.usa} onChange={(e) => setF({ ...f, usa: e.target.value })}>
+          <option value="">Tem quartos próprios</option>
+          {grupos.map((t) => <option key={t.id} value={t.id}>Usa os quartos de «{t.nome}»</option>)}
+        </select>
+        <p className="hint">
+          {usaNome
+            ? `Vende os mesmos quartos de «${usaNome}», com o preço e as pessoas deste tipo (por exemplo, pondo ou tirando uma cama). Um quarto nunca é vendido duas vezes nas mesmas noites, e a limpeza é avisada para preparar o quarto.`
+            : "Escolha «Usa os quartos de…» quando este tipo é o mesmo quarto montado de outra maneira (por exemplo, solteiro com mais uma cama)."}
+        </p>
+      </div>
+      {f.usa && (
+        <div>
+          <label className="field-label" htmlFor="t-lim">Até quantos por noite (opcional)</label>
+          <input id="t-lim" type="number" min={1} max={999} className="field" placeholder="Sem limite" value={f.limite} onChange={(e) => setF({ ...f, limite: e.target.value })} />
+          <p className="hint">Por exemplo, se só há 5 camas a mais, escreva 5. Vazio: sem limite.</p>
+        </div>
+      )}
       <div><label className="field-label" htmlFor="t-desc">Descrição (aparece na reserva online)</label><textarea id="t-desc" className="field" rows={2} maxLength={600} value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} /></div>
       <label className="flex items-center gap-3 text-[15px]"><input type="checkbox" className="h-5 w-5" checked={f.visivel_online} onChange={(e) => setF({ ...f, visivel_online: e.target.checked })} />Mostrar na reserva online</label>
       {tipo && <label className="flex items-center gap-3 text-[15px]"><input type="checkbox" className="h-5 w-5" checked={f.activo} onChange={(e) => setF({ ...f, activo: e.target.checked })} />Activo</label>}
@@ -150,7 +172,8 @@ function FormTipo({ tipo, onFeito }: { tipo: TipoQuarto | null; onFeito: (l: Tip
 
 function FormQuarto({ quarto, tipos, onFeito }: { quarto: Quarto | null; tipos: TipoQuarto[]; onFeito: (l: Quarto[]) => void }) {
   const [serie, setSerie] = useState(!quarto);
-  const [f, setF] = useState({ tipo: quarto?.tipo_id ?? tipos.find((t) => t.activo)?.id ?? "", nome: quarto?.nome ?? "", piso: quarto?.piso ?? "", nota: quarto?.nota ?? "", activo: quarto?.activo ?? true, de: "101", ate: "110" });
+  const proprios = tipos.filter((t) => t.activo && !t.usa_quartos_de);
+  const [f, setF] = useState({ tipo: quarto?.tipo_id ?? proprios[0]?.id ?? "", nome: quarto?.nome ?? "", piso: quarto?.piso ?? "", nota: quarto?.nota ?? "", activo: quarto?.activo ?? true, de: "101", ate: "110" });
   const a = useAccao();
   return (
     <form className="space-y-3" onSubmit={async (e) => {
@@ -169,7 +192,7 @@ function FormQuarto({ quarto, tipos, onFeito }: { quarto: Quarto | null; tipos: 
       <div>
         <label className="field-label" htmlFor="q-tipo">Tipo</label>
         <select id="q-tipo" className="field" value={f.tipo} onChange={(e) => setF({ ...f, tipo: e.target.value })} required>
-          {tipos.filter((t) => t.activo).map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+          {proprios.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
         </select>
       </div>
       {serie ? (
@@ -208,7 +231,7 @@ function Quartos() {
             {tipos.dados.map((t) => (
               <li key={t.id}>
                 <button type="button" className="flex w-full items-center justify-between gap-3 py-3 text-left" onClick={() => setTipo(t)}>
-                  <span><span className="block font-semibold">{t.nome}{!t.activo && " (desligado)"}</span><span className="text-sm text-muted">{t.quartos} quartos · até {t.capacidade} pessoas{!t.visivel_online && " · não aparece online"}</span></span>
+                  <span><span className="block font-semibold">{t.nome}{!t.activo && " (desligado)"}</span><span className="text-sm text-muted">{t.usa_quartos_de_nome ? `Usa os ${t.quartos} quartos de «${t.usa_quartos_de_nome}»${t.limite_noite ? ` (até ${t.limite_noite} por noite)` : ""}` : `${t.quartos} quartos`} · até {t.capacidade} pessoas{!t.visivel_online && " · não aparece online"}</span></span>
                   <span className="tabular-nums">{kz(t.preco_noite)}</span>
                 </button>
               </li>
@@ -234,7 +257,7 @@ function Quartos() {
         </ul>
       </section>
       <Folha aberta={tipo !== null} titulo={tipo === "novo" ? "Novo tipo de quarto" : "Tipo de quarto"} onFechar={() => setTipo(null)}>
-        {tipo !== null && <FormTipo tipo={tipo === "novo" ? null : tipo} onFeito={(l) => { tipos.setDados(l); setTipo(null); }} />}
+        {tipo !== null && <FormTipo tipo={tipo === "novo" ? null : tipo} tipos={tipos.dados} onFeito={(l) => { tipos.setDados(l); setTipo(null); }} />}
       </Folha>
       <Folha aberta={quarto !== null} titulo={quarto === "novo" ? "Novos quartos" : `Quarto ${quarto?.nome ?? ""}`} onFechar={() => setQuarto(null)}>
         {quarto !== null && <FormQuarto quarto={quarto === "novo" ? null : quarto} tipos={tipos.dados} onFeito={(l) => { quartos.setDados(l); tipos.recarregar(); setQuarto(null); }} />}

@@ -112,8 +112,8 @@ export const api = {
   // --- tipos de quarto e quartos
   produtosBoss: (texto?: string) => rpc<ProdutoBoss[]>("produtos_boss", { p_texto: texto ?? null }),
   tipos: () => rpc<TipoQuarto[]>("tipos"),
-  tipoGuardar: (d: { id: string | null; product: string; nome: string; descricao?: string | null; capacidade: number; visivel_online: boolean; activo: boolean }) =>
-    rpc<TipoQuarto[]>("tipo_guardar", { p_tipo: d.id, p_product: d.product, p_nome: d.nome, p_descricao: d.descricao ?? null, p_capacidade: d.capacidade, p_visivel_online: d.visivel_online, p_activo: d.activo }),
+  tipoGuardar: (d: { id: string | null; product: string; nome: string; descricao?: string | null; capacidade: number; visivel_online: boolean; activo: boolean; usa_quartos_de?: string | null; limite_noite?: number | null }) =>
+    rpc<TipoQuarto[]>("tipo_guardar", { p_tipo: d.id, p_product: d.product, p_nome: d.nome, p_descricao: d.descricao ?? null, p_capacidade: d.capacidade, p_visivel_online: d.visivel_online, p_activo: d.activo, p_usa_quartos_de: d.usa_quartos_de ?? null, p_limite_noite: d.limite_noite ?? null }),
   quartos: () => rpc<Quarto[]>("quartos"),
   quartoGuardar: (d: { id: string | null; tipo: string; nome: string; piso?: string | null; nota?: string | null; activo: boolean }) =>
     rpc<Quarto[]>("quarto_guardar", { p_quarto: d.id, p_tipo: d.tipo, p_nome: d.nome, p_piso: d.piso ?? null, p_nota: d.nota ?? null, p_activo: d.activo }),
@@ -156,6 +156,8 @@ export const api = {
     await rpc<QuartoLimpeza[]>("limpeza_marcar", { p_quarto: quarto, p_estado: estado });
     return rpc<QuartoLimpeza[]>("limpeza_quartos");
   },
+  /** O quarto já está montado para o próximo hóspede (cama posta ou tirada), sem o voltar a limpar. */
+  quartoPreparado: (quarto: string) => rpc<QuartoLimpeza[]>("quarto_preparado", { p_quarto: quarto }),
   /** Verifica o quarto (uma resposta por item ligado) e marca-o limpo. */
   limpezaVerificar: (quarto: string, respostas: { item: string; estado: EstadoItem; nota: string | null }[], nota: string | null) =>
     rpc<{ verificacao: string; problemas: number; quartos: QuartoLimpeza[] }>("limpeza_verificar", { p_quarto: quarto, p_respostas: respostas, p_nota: nota }),

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { AlertTriangle, ClipboardCheck, CloudOff } from "lucide-react";
+import { AlertTriangle, BedDouble, ClipboardCheck, CloudOff } from "lucide-react";
 import { api } from "@/lib/api";
 import { CHAVES, comPendentesLimpeza, marcarLimpeza } from "@/lib/semRede";
 import { useFila } from "@/lib/sem-rede/react";
@@ -23,6 +23,14 @@ function accoes(eu: Eu, q: QuartoLimpeza): { estado: EstadoLimpeza; nome: string
   return out;
 }
 
+/** O que fazer ao quarto para o próximo hóspede: pôr ou tirar camas, conforme as pessoas de cada tipo. */
+function textoPreparar(p: NonNullable<QuartoLimpeza["preparar"]>): string {
+  const d = p.capacidade - p.capacidade_antes;
+  if (d > 0) return d === 1 ? "Pôr mais uma cama" : `Pôr mais ${d} camas`;
+  if (d < 0) return d === -1 ? "Tirar a cama a mais" : `Tirar ${-d} camas a mais`;
+  return `Preparar como «${p.tipo}»`;
+}
+
 /** Lista da limpeza: quartos por limpar primeiro. A governanta vê o estado, nunca preços nem hóspedes. */
 function Limpeza({ eu }: { eu: Eu }) {
   const { dados: daBase, erro, recarregar, setDados, copiaEm } = useCarga(() => api.limpeza(), [], CHAVES.limpeza);
@@ -37,8 +45,10 @@ function Limpeza({ eu }: { eu: Eu }) {
   const dados = comPendentesLimpeza(daBase, fila);
   const guardada = (o: string) => `${o} Ficou guardado neste aparelho e segue para o BOSS quando a internet voltar.`;
   const porLimpar = dados.filter((q) => q.limpeza === "sujo" || q.limpeza === "a_limpar").length;
+  // Quartos limpos que ainda têm de ser preparados para o próximo hóspede (pôr ou tirar a cama).
+  const porPreparar = dados.filter((q) => q.preparar && q.limpeza === "limpo").length;
   const comProblemas = dados.filter((q) => (q.problemas?.length ?? 0) > 0).length;
-  const lista = todos ? dados : dados.filter((q) => q.limpeza !== "limpo");
+  const lista = todos ? dados : dados.filter((q) => q.limpeza !== "limpo" || q.preparar);
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -46,6 +56,7 @@ function Limpeza({ eu }: { eu: Eu }) {
           <h1 className="h-title">Limpeza</h1>
           <p className="text-sm text-muted">
             {porLimpar === 0 ? "Todos os quartos estão limpos." : `${porLimpar} por limpar.`}
+            {porPreparar > 0 && ` ${plural(porPreparar, "quarto limpo por preparar", "quartos limpos por preparar")}.`}
             {comProblemas > 0 && ` ${plural(comProblemas, "quarto com problemas", "quartos com problemas")}.`}
           </p>
         </div>
@@ -54,7 +65,7 @@ function Limpeza({ eu }: { eu: Eu }) {
         )}
       </div>
       <div className="flex gap-1.5" role="tablist">
-        <button type="button" role="tab" aria-selected={!todos} className={`tab ${!todos ? "tab-on" : ""}`} onClick={() => setTodos(false)}>Por limpar ({porLimpar})</button>
+        <button type="button" role="tab" aria-selected={!todos} className={`tab ${!todos ? "tab-on" : ""}`} onClick={() => setTodos(false)}>Por limpar ({porLimpar + porPreparar})</button>
         <button type="button" role="tab" aria-selected={todos} className={`tab ${todos ? "tab-on" : ""}`} onClick={() => setTodos(true)}>Todos ({dados.length})</button>
       </div>
       <AvisoCopia em={copiaEm} />
@@ -80,6 +91,15 @@ function Limpeza({ eu }: { eu: Eu }) {
                 </span>
               </div>
               {problemas.length > 0 && <p className="text-sm font-medium text-danger">{textoProblemas(problemas)}</p>}
+              {q.preparar && (
+                <div className="flex gap-2 rounded-xl bg-accent-soft px-3 py-2.5 text-sm text-accent-text" role="note">
+                  <BedDouble size={18} className="mt-0.5 shrink-0" aria-hidden />
+                  <p>
+                    <span className="font-semibold">{textoPreparar(q.preparar)}</span>
+                    <span className="block">O próximo hóspede vem como «{q.preparar.tipo}». Agora está como «{q.preparar.antes}».</span>
+                  </p>
+                </div>
+              )}
               <p className="flex flex-wrap gap-1.5 text-xs">
                 {q.ocupado && <span className="pill">Ocupado</span>}
                 {q.sai_hoje && <span className="pill bg-accent-soft text-accent-text">Sai hoje</span>}
@@ -87,6 +107,16 @@ function Limpeza({ eu }: { eu: Eu }) {
                 {q.limpeza_em && <span className="text-muted">Mudou às {hora(q.limpeza_em)}</span>}
               </p>
               <div className="flex flex-wrap gap-2">
+                {q.preparar && q.limpeza === "limpo" && (
+                  <button type="button" disabled={a.ocupado} className="btn btn-primary btn-sm min-h-11"
+                    onClick={async () => {
+                      setFeito(null);
+                      const r = await a.fazer(() => api.quartoPreparado(q.id));
+                      if (r) { setDados(r); setFeito(`Quarto ${q.nome} preparado como «${q.preparar?.tipo}».`); }
+                    }}>
+                    Quarto preparado
+                  </button>
+                )}
                 {accoes(eu, q).map((x) => (
                   <button key={x.estado} type="button" disabled={a.ocupado} className={`btn btn-sm min-h-11 ${x.forte ? "btn-primary" : "btn-ghost"}`}
                     onClick={async () => {

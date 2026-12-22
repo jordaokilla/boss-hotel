@@ -21,7 +21,7 @@ const COR: Record<string, string> = {
 type Bloco = DadosMapa["reservas"][number];
 
 /** Uma linha do mapa: os dias, com as reservas como faixas que ocupam as suas noites. */
-function Linha({ dias, reservas, vazio }: { dias: string[]; reservas: Bloco[]; vazio: (dia: string) => void }) {
+function Linha({ dias, reservas, tipoDoQuarto, vazio }: { dias: string[]; reservas: Bloco[]; tipoDoQuarto: string; vazio: (dia: string) => void }) {
   const celulas: React.ReactNode[] = [];
   let i = 0;
   while (i < dias.length) {
@@ -32,8 +32,10 @@ function Linha({ dias, reservas, vazio }: { dias: string[]; reservas: Bloco[]; v
       const span = noites(dia, fim);
       celulas.push(
         <td key={dia} colSpan={span} className="p-0.5">
-          <Link href={`/reserva?r=${r.id}`} className={`block truncate rounded-md border px-1.5 py-1.5 text-xs font-semibold ${COR[r.estado] ?? ""}`} title={`${r.hospede} · n.º ${r.numero}`}>
+          <Link href={`/reserva?r=${r.id}`} className={`block truncate rounded-md border px-1.5 py-1.5 text-xs font-semibold ${COR[r.estado] ?? ""}`} title={`${r.hospede} · n.º ${r.numero}${r.tipo ? ` · ${r.tipo}` : ""}`}>
             {r.hospede}
+            {/* Vendido como outro tipo do mesmo quarto (por exemplo solteiro duplo num quarto solteiro). */}
+            {r.tipo && r.tipo !== tipoDoQuarto && <span className="font-normal opacity-80"> · {r.tipo}</span>}
           </Link>
         </td>,
       );
@@ -58,7 +60,8 @@ function Mapa() {
   if (!m) return <Carregar />;
   const dias = Array.from({ length: DIAS }, (_, k) => somaDias(m.de, k));
   // Só os tipos que já têm quartos (um tipo acabado de criar, ainda sem quartos, não aparece «cheio»).
-  const tipos = m.livres_por_dia.filter((t) => m.quartos.some((q) => q.tipo_id === t.tipo_id));
+  // Os tipos que usam os quartos de outro aparecem dentro desse.
+  const tipos = m.livres_por_dia.filter((t) => !t.usa_quartos_de && m.quartos.some((q) => q.tipo_id === t.tipo_id));
   const semQuarto = m.reservas.filter((r) => !r.quarto_id && r.estado !== "pendente");
   const pendentes = m.reservas.filter((r) => r.estado === "pendente").length;
   const nova = (tipo: string, quarto: string | null, dia: string) =>
@@ -123,23 +126,29 @@ function Mapa() {
 
 function TipoLinhas({ tipo, m, dias, nova }: { tipo: DadosMapa["livres_por_dia"][number]; m: DadosMapa; dias: string[]; nova: (tipo: string, quarto: string | null, dia: string) => void }) {
   const quartos = m.quartos.filter((q) => q.tipo_id === tipo.tipo_id);
+  const partilham = m.livres_por_dia.filter((t) => t.usa_quartos_de === tipo.tipo_id);
   return (
     <>
-      <tr className="border-b border-line bg-divider/60">
-        <th className="sticky left-0 z-10 bg-divider p-2 text-left text-xs font-bold">{tipo.tipo}</th>
-        {tipo.dias.map((n, k) => (
-          <td key={k} className={`p-1 text-center text-xs font-semibold ${n <= 0 ? "text-danger" : "text-muted"}`} title="Quartos livres deste tipo nessa noite">
-            {n <= 0 ? "cheio" : `${n} livre${n === 1 ? "" : "s"}`}
-          </td>
-        ))}
-      </tr>
+      {[tipo, ...partilham].map((t) => (
+        <tr key={t.tipo_id} className="border-b border-line bg-divider/60">
+          <th className="sticky left-0 z-10 bg-divider p-2 text-left text-xs font-bold">
+            {t.tipo}
+            {t.usa_quartos_de && <span className="block font-normal text-muted">mesmos quartos</span>}
+          </th>
+          {t.dias.map((n, k) => (
+            <td key={k} className={`p-1 text-center text-xs font-semibold ${n <= 0 ? "text-danger" : "text-muted"}`} title={t.usa_quartos_de ? `Quartos livres para «${t.tipo}» nessa noite (os mesmos de «${tipo.tipo}»)` : "Quartos livres deste tipo nessa noite"}>
+              {n <= 0 ? "cheio" : `${n} livre${n === 1 ? "" : "s"}`}
+            </td>
+          ))}
+        </tr>
+      ))}
       {quartos.map((q) => (
         <tr key={q.id} className="border-b border-line last:border-0">
           <th className="sticky left-0 z-10 bg-surface p-2 text-left font-semibold">
             <span className="block">{q.nome}</span>
             {q.limpeza !== "limpo" && <LimpezaPill estado={q.limpeza} />}
           </th>
-          <Linha dias={dias} reservas={m.reservas.filter((r) => r.quarto_id === q.id && r.estado !== "pendente")} vazio={(dia) => nova(tipo.tipo_id, q.id, dia)} />
+          <Linha dias={dias} tipoDoQuarto={q.tipo} reservas={m.reservas.filter((r) => r.quarto_id === q.id && r.estado !== "pendente")} vazio={(dia) => nova(tipo.tipo_id, q.id, dia)} />
         </tr>
       ))}
     </>
