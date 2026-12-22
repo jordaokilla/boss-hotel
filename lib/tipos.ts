@@ -324,7 +324,10 @@ export interface SaldosPorPagar {
 export interface Fecho {
   dia: string;
   dinheiro: Dinheiro;
+  /** Reservas de dias anteriores que ninguém trouxe: ao fechar o dia passam a «não compareceu». */
   nao_compareceram: { id: string; numero: number; hospede: string; entrada: string; caucao: number }[];
+  /** Chegadas de hoje ainda sem check-in: continuam confirmadas (o hóspede pode chegar à noite). */
+  por_chegar?: { id: string; numero: number; hospede: string; entrada: string; caucao: number }[];
   chegaram: number;
   sairam: number;
   em_casa: number;

@@ -120,7 +120,9 @@ export const api = {
   quartosSerie: (tipo: string, de: number, ate: number, piso?: string | null) => rpc<Quarto[]>("quartos_criar_serie", { p_tipo: tipo, p_de: de, p_ate: ate, p_piso: piso ?? null }),
 
   // --- reservas
-  disponibilidade: (entrada: string, saida: string) => rpc<Disponibilidade[]>("disponibilidade", { p_entrada: entrada, p_saida: saida }),
+  /** Com `excepto` (a reserva que se está a alterar), os lugares dessa reserva contam como livres. */
+  disponibilidade: (entrada: string, saida: string, excepto?: string | null) =>
+    rpc<Disponibilidade[]>("disponibilidade", excepto ? { p_entrada: entrada, p_saida: saida, p_excepto: excepto } : { p_entrada: entrada, p_saida: saida }),
   hospedes: (texto: string) => rpc<Hospede[]>("hospedes_procurar", { p_texto: texto }),
   reservaGuardar: (p: DadosReserva) => rpc<Reserva>("reserva_guardar", { p }),
   reservaQuarto: (reserva: string, quarto: string | null) => rpc<Reserva>("reserva_quarto", { p_reserva: reserva, p_quarto: quarto }),
@@ -130,6 +132,8 @@ export const api = {
   reservaCancelar: (reserva: string, motivo?: string | null, caucao?: "devolver" | "manter" | null) =>
     rpc<Reserva>("reserva_cancelar", { p_reserva: reserva, p_motivo: motivo ?? null, p_caucao: caucao ?? null }),
   reservaNaoCompareceu: (reserva: string) => rpc<Reserva>("reserva_nao_compareceu", { p_reserva: reserva }),
+  /** Uma reserva cancelada ou marcada como «não compareceu» volta a confirmada, se ainda houver lugar. */
+  reservaRepor: (reserva: string) => rpc<Reserva>("reserva_repor", { p_reserva: reserva }),
   reserva: (reserva: string) => rpc<Reserva>("reserva", { p_reserva: reserva }),
   reservas: (de: string, ate: string, estados?: string[] | null, texto?: string | null) =>
     rpc<Reserva[]>("reservas", { p_de: de, p_ate: ate, p_estados: estados ?? null, p_texto: texto ?? null }),

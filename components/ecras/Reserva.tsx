@@ -6,7 +6,7 @@ import { ArrowLeft, CloudOff, Mail, Phone, Plus, Printer, Trash2 } from "lucide-
 import { ErroBase, api } from "@/lib/api";
 import { CHAVES, checkinSemRede, checkinsPorEnviar } from "@/lib/semRede";
 import { useFila, useLigacao } from "@/lib/sem-rede/react";
-import { DOC_IDENT, DOCUMENTO, FORMA, ORIGEM, data, hojeEmLuanda, kz, plural, quantidade, somaDias } from "@/lib/formato";
+import { DOC_IDENT, DOCUMENTO, FORMA, ORIGEM, data, hojeEmLuanda, kz, noites, plural, quantidade, somaDias } from "@/lib/formato";
 import type { Cliente, Conta, DocIdent, Disponibilidade, Eu, Forma, ProdutoBoss } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
@@ -244,13 +244,123 @@ function FolhaCheckout({ c, onFeito }: { c: Conta; onFeito: (c: Conta) => void }
   );
 }
 
+/**
+ * Alterar uma reserva confirmada ou um pedido: datas, pessoas, tipo, quarto e nota. O hóspede, a caução e o número
+ * ficam. A base confere outra vez se há lugar (sem contar com a própria reserva) e mantém o preço da noite enquanto o
+ * tipo não muda.
+ */
+function FolhaAlterar({ c, onFeito }: { c: Conta; onFeito: () => void }) {
+  const hoje = hojeEmLuanda();
+  const minimo = c.entrada < hoje ? c.entrada : hoje;
+  const [entrada, setEntrada] = useState(c.entrada);
+  const [saida, setSaida] = useState(c.saida);
+  const [adultos, setAdultos] = useState(String(c.adultos));
+  const [criancas, setCriancas] = useState(String(c.criancas));
+  const [tipo, setTipo] = useState<string>(c.tipo_id);
+  const [quarto, setQuarto] = useState<string | null>(c.quarto_id);
+  const [nota, setNota] = useState(c.nota ?? "");
+  const [disp, setDisp] = useState<Disponibilidade[] | null>(null);
+  const [erroDisp, setErroDisp] = useState<string | null>(null);
+  const a = useAccao();
+  const datasOk = !!entrada && !!saida && saida > entrada;
+  useEffect(() => {
+    if (!datasOk) return;
+    let vivo = true;
+    api.disponibilidade(entrada, saida, c.id)
+      .then((d) => { if (vivo) { setDisp(d); setErroDisp(null); } })
+      .catch((e) => { if (vivo) setErroDisp(e instanceof Error ? e.message : String(e)); });
+    return () => { vivo = false; };
+  }, [entrada, saida, datasOk, c.id]);
+  const pessoas = (Number(adultos) || 0) + (Number(criancas) || 0);
+  const escolhido = disp?.find((d) => d.tipo_id === tipo) ?? null;
+  const n = datasOk ? noites(entrada, saida) : 0;
+  // O preço da noite fica o da reserva enquanto o tipo não muda; com outro tipo, é o preço de hoje desse tipo.
+  const precoNoite = tipo === c.tipo_id ? c.preco_noite : escolhido?.preco_noite ?? 0;
+  const confirmada = c.estado === "confirmada";
+  return (
+    <form className="space-y-4" onSubmit={async (e) => {
+      e.preventDefault();
+      const r = await a.fazer(() => api.reservaGuardar({
+        reserva: c.id, hospede_id: c.hospede.id, tipo_id: tipo, quarto_id: quarto, entrada, saida,
+        adultos: Number(adultos) || 1, criancas: Number(criancas) || 0, nota: nota.trim() || null, origem: c.origem,
+      }));
+      if (r) onFeito();
+    }}>
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className="field-label" htmlFor="a-entrada">Entrada</label>
+          <input id="a-entrada" type="date" className="field" min={minimo} value={entrada} onChange={(e) => { setEntrada(e.target.value); if (saida <= e.target.value) setSaida(somaDias(e.target.value, 1)); }} required />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="a-saida">Saída</label>
+          <input id="a-saida" type="date" className="field" min={somaDias(entrada || hoje, 1)} value={saida} onChange={(e) => setSaida(e.target.value)} required />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="a-adultos">Adultos</label>
+          <input id="a-adultos" type="number" className="field" min={1} max={20} value={adultos} onChange={(e) => setAdultos(e.target.value)} required />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="a-criancas">Crianças</label>
+          <input id="a-criancas" type="number" className="field" min={0} max={20} value={criancas} onChange={(e) => setCriancas(e.target.value)} />
+        </div>
+      </div>
+      {datasOk && <p className="text-sm text-muted">{plural(n, "noite", "noites")}</p>}
+
+      <fieldset className="space-y-2">
+        <legend className="field-label">Tipo de quarto</legend>
+        {erroDisp && <Erro texto={erroDisp} />}
+        {!datasOk ? <p className="text-sm text-muted">A saída tem de ser depois da entrada.</p> : !disp ? <p className="text-sm text-muted">A ver o que está livre…</p> : disp.map((d) => {
+          const cabe = pessoas <= d.capacidade;
+          // Um pedido online ainda não ocupa lugar: só se confere ao confirmar.
+          const pode = cabe && (d.livres > 0 || !confirmada);
+          const preco = d.tipo_id === c.tipo_id ? c.preco_noite : d.preco_noite;
+          return (
+            <button key={d.tipo_id} type="button" disabled={!pode} aria-pressed={tipo === d.tipo_id}
+              onClick={() => { setTipo(d.tipo_id); if (!d.quartos_livres.some((q) => q.id === quarto)) setQuarto(null); }}
+              className={`card flex w-full items-center justify-between gap-3 p-3 text-left disabled:opacity-50 ${tipo === d.tipo_id ? "border-strong ring-2 ring-strong" : ""}`}>
+              <span>
+                <span className="block font-semibold">{d.nome}{d.tipo_id === c.tipo_id ? " · o da reserva" : ""}</span>
+                <span className="block text-sm text-muted">
+                  {!cabe ? `Leva até ${d.capacidade} pessoas` : d.livres > 0 ? `${plural(d.livres, "livre", "livres")} · ${kz(preco)} a noite` : "Cheio nessas noites"}
+                </span>
+              </span>
+              {pode && <span className="font-display font-bold tabular-nums">{kz(preco * n)}</span>}
+            </button>
+          );
+        })}
+      </fieldset>
+
+      {escolhido && escolhido.quartos_livres.length > 0 && (
+        <div>
+          <label className="field-label" htmlFor="a-quarto">Quarto</label>
+          <select id="a-quarto" className="field" value={quarto ?? ""} onChange={(e) => setQuarto(e.target.value || null)}>
+            <option value="">Escolher depois (até ao check-in)</option>
+            {escolhido.quartos_livres.map((q) => <option key={q.id} value={q.id}>Quarto {q.nome}{q.piso ? ` · piso ${q.piso}` : ""}</option>)}
+          </select>
+        </div>
+      )}
+
+      <div>
+        <label className="field-label" htmlFor="a-nota">Nota</label>
+        <textarea id="a-nota" className="field" rows={2} maxLength={600} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Chega tarde, cama extra, aniversário…" />
+      </div>
+      {tipo !== c.tipo_id && <p className="hint">Com outro tipo de quarto, a noite passa a custar {kz(precoNoite)} (o preço de hoje desse tipo).</p>}
+      {c.caucao > 0 && <p className="hint">A caução de {kz(c.caucao)} fica na reserva e abate-se no check-out.</p>}
+      <Erro texto={a.erro} />
+      <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado || !datasOk || !tipo || pessoas < 1}>
+        {a.ocupado ? "A guardar…" : datasOk ? `Guardar a alteração · ${kz(precoNoite * n)}` : "Guardar a alteração"}
+      </button>
+    </form>
+  );
+}
+
 function Reserva({ eu, id }: { eu: Eu; id: string }) {
   const { dados: c, erro, recarregar, copiaEm, setDados } = useCarga(() => api.conta(id), [id], CHAVES.conta(id));
   const disp = useQuartosLivres(c);
   const ligado = useLigacao();
   const fila = useFila();
   const [checkinGuardado, setCheckinGuardado] = useState(false);
-  const [folha, setFolha] = useState<null | "caucao" | "checkin" | "extra" | "checkout" | "cancelar" | "recusar" | "saida" | "quarto">(null);
+  const [folha, setFolha] = useState<null | "caucao" | "checkin" | "extra" | "checkout" | "cancelar" | "recusar" | "saida" | "quarto" | "alterar">(null);
   const [motivo, setMotivo] = useState("");
   const [comCaucao, setComCaucao] = useState(false);
   const [novaSaida, setNovaSaida] = useState("");
@@ -329,9 +439,21 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
       <Erro texto={a.erro} />
 
       {c.estado === "pendente" && (
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" className="btn btn-ghost" onClick={() => { setMotivo(""); setFolha("recusar"); }}>Recusar</button>
-          <button type="button" className="btn btn-primary" disabled={a.ocupado} onClick={async () => { if (await a.fazer(() => api.reservaConfirmar(c.id))) recarregar(); }}>Confirmar</button>
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className="btn btn-ghost" onClick={() => { setMotivo(""); setFolha("recusar"); }}>Recusar</button>
+            <button type="button" className="btn btn-primary" disabled={a.ocupado} onClick={async () => { if (await a.fazer(() => api.reservaConfirmar(c.id))) recarregar(); }}>Confirmar</button>
+          </div>
+          {!semRede && <button type="button" className="btn btn-ghost w-full" onClick={() => setFolha("alterar")}>Alterar o pedido</button>}
+        </div>
+      )}
+
+      {(c.estado === "nao_compareceu" || c.estado === "cancelada") && c.saida > hoje && !semRede && (
+        <div className="card space-y-2 p-4">
+          <p className="text-sm text-muted">
+            {c.estado === "nao_compareceu" ? "O hóspede apareceu afinal?" : "Cancelada por engano, ou o hóspede voltou atrás?"} A reserva volta a confirmada se ainda houver lugar; fica no mesmo quarto se ele continuar livre.
+          </p>
+          <button type="button" className="btn btn-primary w-full" disabled={a.ocupado} onClick={async () => { if (await a.fazer(() => api.reservaRepor(c.id))) recarregar(); }}>Repor a reserva</button>
         </div>
       )}
 
@@ -339,6 +461,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
         <div className="space-y-2">
           {c.entrada <= hoje && (!semRede || c.quarto_id) && <button type="button" className="btn btn-primary w-full" onClick={() => setFolha("checkin")}>Fazer o check-in</button>}
           <div className="grid grid-cols-2 gap-2">
+            {!semRede && <button type="button" className="btn btn-ghost" onClick={() => setFolha("alterar")}>Alterar a reserva</button>}
             <button type="button" className="btn btn-ghost" onClick={() => { setNovoQuarto(c.quarto_id ?? ""); setFolha("quarto"); }}>{c.quarto ? "Mudar o quarto" : "Escolher o quarto"}</button>
             <button type="button" className="btn btn-ghost" onClick={() => setFolha("caucao")}>Receber caução</button>
             <button type="button" className="btn btn-ghost" onClick={() => { setMotivo(""); setComCaucao(false); setFolha("cancelar"); }}>Cancelar</button>
@@ -412,6 +535,9 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
       <Folha aberta={folha === "checkin"} titulo="Check-in" onFechar={() => setFolha(null)}><FolhaCheckin c={c} disp={disp} semRede={semRede} onFeito={(r, guardado) => { feito(r); setCheckinGuardado(!!guardado); }} /></Folha>
       <Folha aberta={folha === "extra"} titulo="Lançar na conta" onFechar={() => setFolha(null)}><FolhaExtra c={c} onFeito={feito} /></Folha>
       <Folha aberta={folha === "checkout"} titulo="Check-out" onFechar={() => setFolha(null)}><FolhaCheckout c={c} onFeito={feito} /></Folha>
+      <Folha aberta={folha === "alterar"} titulo={c.estado === "pendente" ? "Alterar o pedido" : "Alterar a reserva"} onFechar={() => setFolha(null)}>
+        {folha === "alterar" && <FolhaAlterar c={c} onFeito={actualizar} />}
+      </Folha>
       <Folha aberta={imprimir !== null} titulo={imprimir ? `Imprimir ${imprimir.numero}` : "Imprimir"} onFechar={() => setImprimir(null)}>
         {imprimir && (
           <div className="space-y-3">
