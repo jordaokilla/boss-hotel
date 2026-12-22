@@ -1,11 +1,13 @@
 "use client";
 import Link from "next/link";
-import { AlertTriangle, BedDouble, CalendarCheck, DoorOpen, LogIn, LogOut, Receipt, Sparkles, Wallet } from "lucide-react";
+import { AlertTriangle, CloudOff, BedDouble, CalendarCheck, DoorOpen, LogIn, LogOut, Receipt, Sparkles, Wallet } from "lucide-react";
 import { api } from "@/lib/api";
+import { CHAVES } from "@/lib/semRede";
+import { useLigacao } from "@/lib/sem-rede/react";
 import { data, hora, kz, plural } from "@/lib/formato";
-import type { SaldoPorPagar } from "@/lib/tipos";
+import type { AvisoSemRede, SaldoPorPagar } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
-import { ErroDeCarga, useCarga } from "@/components/comum";
+import { AvisoCopia, Erro, ErroDeCarga, useAccao, useCarga } from "@/components/comum";
 
 function Numero({ icone, valor, nome, href }: { icone: React.ReactNode; valor: string | number; nome: string; href?: string }) {
   const corpo = (
@@ -34,7 +36,7 @@ function QuandoSai({ s, hoje }: { s: SaldoPorPagar; hoje: string }) {
 
 /** Hóspedes em casa cuja conta do quarto ainda tem alguma coisa a pagar se saíssem hoje. */
 function SaldosPorPagar() {
-  const { dados, erro, recarregar } = useCarga(() => api.saldosPorPagar(), []);
+  const { dados, erro, recarregar } = useCarga(() => api.saldosPorPagar(), [], CHAVES.saldos);
   const saldos = dados?.saldos ?? [];
   return (
     <section className="space-y-2">
@@ -79,11 +81,55 @@ function SaldosPorPagar() {
   );
 }
 
+/**
+ * O que chegou de aparelhos sem internet e não ficou como se fez: reserva noutro quarto, sem lugar (é preciso
+ * contactar o hóspede) ou recusada. Fica aqui para toda a recepção até alguém carregar em «Visto».
+ */
+function FeitasSemInternet() {
+  const ligado = useLigacao();
+  const { dados, setDados } = useCarga(() => api.enviosAvisos(), [ligado], ligado ? CHAVES.avisos : null);
+  const a = useAccao();
+  const lista: AvisoSemRede[] = dados ?? [];
+  if (lista.length === 0) return null;
+  return (
+    <section className="card space-y-3 border-danger/40 p-4">
+      <h2 className="flex items-center gap-2 font-display text-lg font-bold text-danger">
+        <CloudOff size={18} aria-hidden />Feito sem internet: precisa de atenção ({lista.length})
+      </h2>
+      <Erro texto={a.erro} />
+      <ul className="space-y-2">
+        {lista.map((x) => (
+          <li key={x.envio} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-line p-3">
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-semibold">
+                {x.accao === "reserva" ? `Reserva de ${x.hospede ?? "hóspede"}` : "Limpeza"}
+                {x.estado === "sem_lugar" ? " · sem lugar" : x.estado === "quarto_mudado" ? " · outro quarto" : " · não ficou feita"}
+              </span>
+              {x.mensagem && <span className="block text-sm">{x.mensagem}</span>}
+              <span className="block text-xs text-muted">
+                Feita às {hora(x.feita_em)}{x.por ? ` por ${x.por}` : ""} · chegou às {hora(x.recebido_em)}
+                {x.telefone && <> · <a className="font-semibold underline" href={`tel:${x.telefone}`}>{x.telefone}</a></>}
+              </span>
+            </span>
+            <span className="flex shrink-0 gap-2">
+              {x.reserva_id && <Link href={`/reserva?r=${x.reserva_id}`} className="btn btn-ghost btn-sm">Abrir</Link>}
+              <button type="button" className="btn btn-ghost btn-sm" disabled={a.ocupado}
+                onClick={async () => { const r = await a.fazer(() => api.envioVisto(x.envio)); if (r) setDados(r); }}>
+                Visto
+              </button>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** O dia da recepção: chegadas, saídas, saldos por pagar, ocupação, quartos por limpar, pedidos online e o dinheiro do dia. */
 function Hoje() {
-  const { dados: p, erro, recarregar } = useCarga(() => api.painel(), []);
+  const { dados: p, erro, recarregar, copiaEm } = useCarga(() => api.painel(), [], CHAVES.painel);
   // Os quartos com problemas da verificação da limpeza (se falhar, o resto do ecrã continua).
-  const problemas = useCarga(() => api.problemasAbertos(), []);
+  const problemas = useCarga(() => api.problemasAbertos(), [], CHAVES.problemas);
   const comProblemas = problemas.dados?.quartos ?? 0;
   if (erro && !p) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
   if (!p) return <Carregar />;
@@ -97,6 +143,10 @@ function Hoje() {
           <Link href="/fecho" className="btn btn-ghost btn-sm">{p.fecho ? "Dia fechado" : "Fechar o dia"}</Link>
         </div>
       </div>
+
+      <AvisoCopia em={copiaEm} />
+
+      <FeitasSemInternet />
 
       {p.pedidos_online > 0 && (
         <Link href="/reservas?aba=online" className="card flex items-center justify-between gap-3 border-accent bg-accent-soft p-4 text-accent-text">

@@ -2,13 +2,16 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Mail, Phone, Plus, Search } from "lucide-react";
-import { api } from "@/lib/api";
-import { ORIGEM, data, hojeEmLuanda, kz, noites, plural, somaDias } from "@/lib/formato";
+import { CloudOff, Mail, Phone, Plus, Search } from "lucide-react";
+import { api, eFalhaDeRede } from "@/lib/api";
+import { CHAVES, aparelhoId, disponibilidadeLocal, reservarSemRede, reservasPorEnviar, type ArgsReserva } from "@/lib/semRede";
+import { useFila, useLigacao } from "@/lib/sem-rede/react";
+import type { Accao } from "@/lib/sem-rede/fila";
+import { ORIGEM, data, hora, hojeEmLuanda, kz, noites, plural, somaDias } from "@/lib/formato";
 import type { Disponibilidade, Hospede, Origem, Reserva } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
-import { Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
+import { AvisoCopia, Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
 
 export function LinhaReserva({ r }: { r: Reserva }) {
   return (
@@ -24,9 +27,36 @@ export function LinhaReserva({ r }: { r: Reserva }) {
   );
 }
 
+/** Uma reserva provisória (feita sem internet, ainda por enviar). */
+function LinhaProvisoria({ a }: { a: Accao<ArgsReserva> }) {
+  const { p, resumo } = a.args;
+  return (
+    <div className="card flex items-center justify-between gap-3 border-dashed p-3.5">
+      <span className="min-w-0">
+        <span className="block truncate text-[15px] font-semibold">{resumo.hospede}</span>
+        <span className="block truncate text-sm text-muted">
+          {data(p.entrada)} a {data(p.saida)} · {resumo.tipo}{resumo.quarto ? ` · quarto ${resumo.quarto}` : ""} · feita às {hora(a.feita_em)}
+        </span>
+      </span>
+      <span className="pill shrink-0 bg-divider text-muted">Provisória</span>
+    </div>
+  );
+}
+
 /** Nova reserva: datas e pessoas → tipo de quarto livre (e o quarto, se já se souber) → hóspede. */
-export function NovaReserva({ inicial, onFeita }: { inicial: { tipo?: string; quarto?: string; entrada?: string }; onFeita: (r: Reserva) => void }) {
+export function NovaReserva({ inicial, onFeita, onGuardada }: {
+  inicial: { tipo?: string; quarto?: string; entrada?: string };
+  onFeita: (r: Reserva) => void;
+  /** Sem internet: a reserva ficou provisória, guardada neste aparelho. */
+  onGuardada?: (a: Accao<ArgsReserva>) => void;
+}) {
   const hoje = hojeEmLuanda();
+  const ligado = useLigacao();
+  const fila = useFila();
+  // A cópia para reservar sem internet (com ligação, actualiza-se ao abrir).
+  const copia = useCarga(() => api.copiaReservas(aparelhoId()), [], CHAVES.copiaReservas);
+  const semRede = !ligado;
+  const podeSemRede = !!copia.dados?.aparelho?.este;
   const [entrada, setEntrada] = useState(inicial.entrada ?? hoje);
   const [saida, setSaida] = useState(somaDias(inicial.entrada ?? hoje, 1));
   const [adultos, setAdultos] = useState("2");
@@ -47,23 +77,43 @@ export function NovaReserva({ inicial, onFeita }: { inicial: { tipo?: string; qu
 
   const datasOk = entrada && saida && saida > entrada;
   useEffect(() => {
-    if (!datasOk) return;
+    if (!datasOk || semRede) return;
     let vivo = true;
     api.disponibilidade(entrada, saida)
       .then((d) => { if (vivo) { setDisp(d); setErroDisp(null); } })
-      .catch((e) => { if (vivo) setErroDisp(e.message); });
+      .catch((e) => { if (vivo && !eFalhaDeRede(e)) setErroDisp(e.message); });
     return () => { vivo = false; };
-  }, [entrada, saida, datasOk]);
+  }, [entrada, saida, datasOk, semRede]);
+
+  // Sem internet, o que está livre calcula-se no aparelho, com a cópia e as reservas provisórias por enviar.
+  const provisorias = reservasPorEnviar(fila);
+  const dispLocal = semRede && datasOk && copia.dados ? disponibilidadeLocal(copia.dados, entrada, saida, provisorias) : null;
+  const dispVista = semRede ? dispLocal : disp;
 
   useEffect(() => {
-    if (procura.trim().length < 2) return;
+    if (procura.trim().length < 2 || semRede) return;
     let vivo = true;
     const t = setTimeout(() => api.hospedes(procura).then((h) => vivo && setEncontrados(h)).catch(() => {}), 250);
     return () => { vivo = false; clearTimeout(t); };
-  }, [procura]);
+  }, [procura, semRede]);
 
-  const escolhido = disp?.find((d) => d.tipo_id === tipo) ?? null;
+  const escolhido = dispVista?.find((d) => d.tipo_id === tipo) ?? null;
   const pessoas = (Number(adultos) || 0) + (Number(criancas) || 0);
+
+  if (semRede && !podeSemRede) {
+    return (
+      <div className="space-y-3" role="status">
+        <p className="flex items-center gap-2 font-semibold"><CloudOff size={18} aria-hidden />Sem internet</p>
+        <p className="text-[15px] text-muted">
+          {!copia.dados
+            ? "Este aparelho ainda não tem a cópia dos quartos e das reservas. Sem internet, as reservas só se fazem no aparelho que o gerente escolheu."
+            : copia.dados.aparelho
+              ? `Sem internet, as reservas só se fazem no aparelho «${copia.dados.aparelho.nome}», para dois aparelhos não darem o mesmo quarto. Este aparelho só consulta até a ligação voltar.`
+              : "Nenhum aparelho foi escolhido para fazer reservas sem internet. O gerente escolhe-o em Gestão › Sem internet, com ligação."}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <form
@@ -71,13 +121,34 @@ export function NovaReserva({ inicial, onFeita }: { inicial: { tipo?: string; qu
       onSubmit={async (e) => {
         e.preventDefault();
         if (!tipo) return;
-        const r = await fazer(() => api.reservaGuardar({
+        const p = {
           tipo_id: tipo, quarto_id: quarto, entrada, saida, adultos: Number(adultos) || 1, criancas: Number(criancas) || 0,
           hospede_id: hospede?.id ?? null, nome, telefone, email, origem, nota: nota || null,
-        }));
+        };
+        if (semRede) {
+          // Provisória: fica neste aparelho e o BOSS confirma-a quando a ligação voltar.
+          const r = await fazer(() => reservarSemRede({ p, resumo: {
+            hospede: hospede?.nome ?? nome.trim(), tipo: escolhido?.nome ?? "", total: escolhido?.total ?? 0,
+            quarto: escolhido?.quartos_livres.find((q) => q.id === quarto)?.nome ?? null,
+          } }));
+          if (!r) return;
+          if (r.reserva) onFeita(r.reserva);
+          else onGuardada?.(r.accao);
+          return;
+        }
+        const r = await fazer(() => api.reservaGuardar(p));
         if (r) onFeita(r);
       }}
     >
+      {semRede && (
+        <p className="flex items-start gap-2 rounded-xl border border-line bg-divider px-3.5 py-2.5 text-sm" role="status">
+          <CloudOff size={16} aria-hidden className="mt-0.5 shrink-0" />
+          <span>
+            <span className="font-semibold">Sem internet: a reserva fica provisória.</span>{" "}
+            Os quartos livres vêm da cópia {copia.copiaEm ? `das ${hora(new Date(copia.copiaEm).toISOString())}` : "guardada"}. Quando a ligação voltar, o BOSS confirma-a; se o quarto entretanto tiver sido dado, escolhe outro do mesmo tipo e avisa.
+          </span>
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <div>
           <label className="field-label" htmlFor="n-entrada">Entrada</label>
@@ -100,10 +171,10 @@ export function NovaReserva({ inicial, onFeita }: { inicial: { tipo?: string; qu
 
       <fieldset className="space-y-2">
         <legend className="field-label">Tipo de quarto</legend>
-        {erroDisp && <Erro texto={erroDisp} />}
-        {!disp ? <p className="text-sm text-muted">A ver o que está livre…</p> : disp.length === 0 ? (
+        {erroDisp && !semRede && <Erro texto={erroDisp} />}
+        {!dispVista ? <p className="text-sm text-muted">A ver o que está livre…</p> : dispVista.length === 0 ? (
           <p className="text-sm text-muted">Ainda não há tipos de quarto. Crie-os em Gestão.</p>
-        ) : disp.map((d) => {
+        ) : dispVista.map((d) => {
           const cabe = pessoas <= d.capacidade;
           const pode = d.livres > 0 && cabe;
           return (
@@ -149,11 +220,13 @@ export function NovaReserva({ inicial, onFeita }: { inicial: { tipo?: string; qu
           </div>
         ) : (
           <>
+            {semRede ? <p className="text-xs text-muted">Sem internet não se procuram hóspedes: escreva os dados (com o mesmo nome e contacto, o BOSS junta-o ao hóspede que já existir). O telefone ou o email é obrigatório.</p> : (
             <div className="relative">
               <Search size={16} aria-hidden className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
               <input className="field pl-9" placeholder="Procurar hóspede (nome, telefone, documento)" aria-label="Procurar hóspede" value={procura} onChange={(e) => setProcura(e.target.value)} />
             </div>
-            {procura.trim().length >= 2 && encontrados.length > 0 && (
+            )}
+            {!semRede && procura.trim().length >= 2 && encontrados.length > 0 && (
               <ul className="space-y-1">
                 {encontrados.map((h) => (
                   <li key={h.id}>
@@ -164,7 +237,7 @@ export function NovaReserva({ inicial, onFeita }: { inicial: { tipo?: string; qu
                 ))}
               </ul>
             )}
-            <p className="text-xs text-muted">Ou escreva os dados de um hóspede novo:</p>
+            {!semRede && <p className="text-xs text-muted">Ou escreva os dados de um hóspede novo:</p>}
             <input className="field" placeholder="Nome completo" aria-label="Nome do hóspede" value={nome} onChange={(e) => setNome(e.target.value)} maxLength={120} />
             <div className="grid grid-cols-2 gap-2">
               <input className="field" type="tel" inputMode="tel" placeholder="Telefone" aria-label="Telefone" value={telefone} onChange={(e) => setTelefone(e.target.value)} maxLength={40} />
@@ -183,8 +256,8 @@ export function NovaReserva({ inicial, onFeita }: { inicial: { tipo?: string; qu
         <textarea id="n-nota" className="field" rows={2} maxLength={600} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Chega tarde, cama extra, aniversário…" />
       </div>
       <Erro texto={erro} />
-      <button type="submit" className="btn btn-primary w-full" disabled={ocupado || !tipo || !datasOk || (!hospede && !nome.trim())}>
-        {ocupado ? "A reservar…" : escolhido ? `Reservar · ${kz(escolhido.total)}` : "Reservar"}
+      <button type="submit" className="btn btn-primary w-full" disabled={ocupado || !tipo || !datasOk || (!hospede && !nome.trim()) || (semRede && !telefone.trim() && !email.trim())}>
+        {ocupado ? "A reservar…" : semRede ? (escolhido ? `Guardar reserva provisória · ${kz(escolhido.total)}` : "Guardar reserva provisória") : escolhido ? `Reservar · ${kz(escolhido.total)}` : "Reservar"}
       </button>
     </form>
   );
@@ -249,12 +322,24 @@ function Lista() {
   const [texto, setTexto] = useState("");
   const [busca, setBusca] = useState("");
   useEffect(() => { const t = setTimeout(() => setBusca(texto.trim()), 300); return () => clearTimeout(t); }, [texto]);
-  const { dados, erro, recarregar } = useCarga(
+  const { dados, erro, recarregar, copiaEm } = useCarga(
     () => busca ? api.reservas(somaDias(hoje, -365), somaDias(hoje, 365), null, busca) : api.reservas(hoje, somaDias(hoje, 60), ["confirmada", "em_casa"]),
     [busca, hoje],
+    busca ? null : CHAVES.reservas,
   );
+  const provisorias = reservasPorEnviar(useFila());
   return (
     <div className="space-y-3">
+      {provisorias.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="flex items-center gap-2 font-display text-lg font-bold"><CloudOff size={18} aria-hidden />Provisórias, por enviar ({provisorias.length})</h2>
+          <p className="text-sm text-muted">Feitas sem internet neste aparelho. O BOSS confirma-as quando a ligação voltar.</p>
+          <ul className="space-y-2">
+            {provisorias.map((a) => <li key={a.id}><LinhaProvisoria a={a} /></li>)}
+          </ul>
+        </section>
+      )}
+      <AvisoCopia em={copiaEm} />
       <div className="relative">
         <Search size={16} aria-hidden className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
         <input className="field pl-9" placeholder="Procurar por nome, telefone ou número" aria-label="Procurar reserva" value={texto} onChange={(e) => setTexto(e.target.value)} />
@@ -269,25 +354,47 @@ function Lista() {
   );
 }
 
+/**
+ * Muda só o endereço desta mesma página (abrir ou fechar a folha da nova reserva). Com o histórico do navegador, e não
+ * com o router, porque o router iria buscar a página ao servidor e, sem internet, acabaria por recarregá-la inteira.
+ */
+function mesmaPagina(url: string) {
+  window.history.replaceState(null, "", url);
+}
+
 function Reservas() {
   const params = useSearchParams();
   const router = useRouter();
   const [aba, setAba] = useState<"lista" | "online">(params.get("aba") === "online" ? "online" : "lista");
   const nova = params.get("nova") === "1";
+  const [guardada, setGuardada] = useState<Accao<ArgsReserva> | null>(null);
   const inicial = { tipo: params.get("tipo") ?? undefined, quarto: params.get("quarto") ?? undefined, entrada: params.get("entrada") ?? undefined };
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="h-title">Reservas</h1>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => router.replace("/reservas?nova=1")}><Plus size={15} aria-hidden />Nova reserva</button>
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => mesmaPagina("/reservas?nova=1")}><Plus size={15} aria-hidden />Nova reserva</button>
       </div>
       <div className="flex gap-1.5" role="tablist">
         <button type="button" role="tab" aria-selected={aba === "lista"} className={`tab ${aba === "lista" ? "tab-on" : ""}`} onClick={() => setAba("lista")}>Reservas</button>
         <button type="button" role="tab" aria-selected={aba === "online"} className={`tab ${aba === "online" ? "tab-on" : ""}`} onClick={() => setAba("online")}>Pedidos online</button>
       </div>
       {aba === "lista" ? <Lista /> : <PedidosOnline />}
-      <Folha aberta={nova} titulo="Nova reserva" onFechar={() => router.replace("/reservas")}>
-        <NovaReserva key={params.toString()} inicial={inicial} onFeita={(r) => router.replace(`/reserva?r=${r.id}`)} />
+      <Folha aberta={nova} titulo={guardada ? "Reserva provisória guardada" : "Nova reserva"} onFechar={() => { setGuardada(null); mesmaPagina("/reservas"); }}>
+        {guardada ? (
+          <div className="space-y-4" role="status">
+            <p className="text-[15px]">
+              A reserva de <span className="font-semibold">{guardada.args.resumo.hospede}</span>, de {data(guardada.args.p.entrada)} a {data(guardada.args.p.saida)}
+              {guardada.args.resumo.quarto ? `, no quarto ${guardada.args.resumo.quarto}` : `, ${guardada.args.resumo.tipo}`}, ficou guardada neste aparelho.
+            </p>
+            <p className="text-sm text-muted">
+              Quando a internet voltar, segue sozinha para o BOSS. Se o quarto já tiver sido dado entretanto, o BOSS escolhe outro do mesmo tipo; se não houver lugar, avisa para contactar o hóspede. Não feche a sessão nem limpe os dados do navegador até ela seguir.
+            </p>
+            <button type="button" className="btn btn-primary w-full" onClick={() => { setGuardada(null); mesmaPagina("/reservas"); }}>Feito</button>
+          </div>
+        ) : (
+          <NovaReserva key={params.toString()} inicial={inicial} onFeita={(r) => router.replace(`/reserva?r=${r.id}`)} onGuardada={setGuardada} />
+        )}
       </Folha>
     </div>
   );

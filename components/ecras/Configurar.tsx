@@ -69,7 +69,7 @@ export function Configurar() {
         }}
       >
         <div className="flex items-center gap-3">
-          <Image src="/boss.png" alt="BOSS" width={96} height={96} className="h-11 w-11 rounded-xl" priority />
+          <Image src="/boss.png" alt="BOSS" width={96} height={96} className="h-11 w-11 rounded-xl" priority unoptimized />
           <h1 className="h-title">{voltar ? "Voltar a ligar o BOSS Hotel" : "Ligar o BOSS Hotel"}</h1>
         </div>
         {voltar ? (

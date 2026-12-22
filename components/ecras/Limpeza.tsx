@@ -1,13 +1,15 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { AlertTriangle, ClipboardCheck } from "lucide-react";
+import { AlertTriangle, ClipboardCheck, CloudOff } from "lucide-react";
 import { api } from "@/lib/api";
+import { CHAVES, comPendentesLimpeza, marcarLimpeza } from "@/lib/semRede";
+import { useFila } from "@/lib/sem-rede/react";
 import { hora, plural } from "@/lib/formato";
 import type { Eu, Limpeza as EstadoLimpeza, QuartoLimpeza } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
-import { Erro, ErroDeCarga, LimpezaPill, useAccao, useCarga } from "@/components/comum";
+import { AvisoCopia, Erro, ErroDeCarga, LimpezaPill, useAccao, useCarga } from "@/components/comum";
 import { VerificarQuarto, textoProblemas } from "@/components/VerificarQuarto";
 
 /** O que cada papel pode marcar a partir do estado actual. «verificar»: antes de ficar limpo, a verificação do quarto. */
@@ -23,13 +25,17 @@ function accoes(eu: Eu, q: QuartoLimpeza): { estado: EstadoLimpeza; nome: string
 
 /** Lista da limpeza: quartos por limpar primeiro. A governanta vê o estado, nunca preços nem hóspedes. */
 function Limpeza({ eu }: { eu: Eu }) {
-  const { dados, erro, recarregar, setDados } = useCarga(() => api.limpeza(), []);
+  const { dados: daBase, erro, recarregar, setDados, copiaEm } = useCarga(() => api.limpeza(), [], CHAVES.limpeza);
+  const fila = useFila();
   const a = useAccao();
   const [todos, setTodos] = useState(false);
   const [aVerificar, setAVerificar] = useState<QuartoLimpeza | null>(null);
   const [feito, setFeito] = useState<string | null>(null);
-  if (erro && !dados) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
-  if (!dados) return <Carregar />;
+  if (erro && !daBase) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
+  if (!daBase) return <Carregar />;
+  // O que a pessoa marcou sem internet aparece já na lista, com «por enviar».
+  const dados = comPendentesLimpeza(daBase, fila);
+  const guardada = (o: string) => `${o} Ficou guardado neste aparelho e segue para o BOSS quando a internet voltar.`;
   const porLimpar = dados.filter((q) => q.limpeza === "sujo" || q.limpeza === "a_limpar").length;
   const comProblemas = dados.filter((q) => (q.problemas?.length ?? 0) > 0).length;
   const lista = todos ? dados : dados.filter((q) => q.limpeza !== "limpo");
@@ -51,6 +57,7 @@ function Limpeza({ eu }: { eu: Eu }) {
         <button type="button" role="tab" aria-selected={!todos} className={`tab ${!todos ? "tab-on" : ""}`} onClick={() => setTodos(false)}>Por limpar ({porLimpar})</button>
         <button type="button" role="tab" aria-selected={todos} className={`tab ${todos ? "tab-on" : ""}`} onClick={() => setTodos(true)}>Todos ({dados.length})</button>
       </div>
+      <AvisoCopia em={copiaEm} />
       <Erro texto={a.erro} />
       {feito && <p className="rounded-xl bg-success-soft px-4 py-3 text-sm font-medium text-success" role="status">{feito}</p>}
       {lista.length === 0 && <p className="text-sm text-muted">Nada por limpar. Bom trabalho!</p>}
@@ -69,6 +76,7 @@ function Limpeza({ eu }: { eu: Eu }) {
                   {problemas.length > 0 && (
                     <span className="pill bg-danger-soft text-danger"><AlertTriangle size={12} aria-hidden />Com problemas</span>
                   )}
+                  {q.por_enviar && <span className="pill bg-divider text-muted"><CloudOff size={12} aria-hidden />Por enviar</span>}
                 </span>
               </div>
               {problemas.length > 0 && <p className="text-sm font-medium text-danger">{textoProblemas(problemas)}</p>}
@@ -84,8 +92,12 @@ function Limpeza({ eu }: { eu: Eu }) {
                     onClick={async () => {
                       setFeito(null);
                       if (x.verificar) { setAVerificar(q); return; }
-                      const r = await a.fazer(() => api.limpezaMarcar(q.id, x.estado));
-                      if (r) setDados(r);
+                      const r = await a.fazer(() => marcarLimpeza(q, x.estado));
+                      if (!r) return;
+                      if (!r.resposta) setFeito(guardada(`Quarto ${q.nome}: ${x.nome.toLowerCase()}.`));
+                      else if (r.resposta.estado === "recusado") a.setErro(r.resposta.mensagem ?? "Não foi possível mudar o quarto.");
+                      else if (r.resposta.estado === "aviso") a.setErro(r.resposta.mensagem ?? null);
+                      if (r.quartos) setDados(r.quartos);
                     }}>
                     {x.nome}
                   </button>
@@ -101,8 +113,11 @@ function Limpeza({ eu }: { eu: Eu }) {
             key={aVerificar.id}
             quarto={aVerificar}
             onFeito={(r) => {
-              setDados(r.quartos);
-              setFeito(r.problemas > 0
+              if (r.quartos) setDados(r.quartos);
+              if (r.aviso) a.setErro(r.aviso);
+              setFeito(r.guardada
+                ? guardada(`Quarto ${aVerificar.nome} limpo${r.problemas > 0 ? `, com ${plural(r.problemas, "problema", "problemas")}` : ""}.`)
+                : r.problemas > 0
                 ? `Quarto ${aVerificar.nome} limpo, com ${plural(r.problemas, "problema registado", "problemas registados")}. A recepção vai ser avisada.`
                 : `Quarto ${aVerificar.nome} limpo e verificado. Está tudo OK.`);
               setAVerificar(null);

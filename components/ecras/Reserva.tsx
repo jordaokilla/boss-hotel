@@ -4,11 +4,12 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowLeft, Mail, Phone, Plus, Trash2 } from "lucide-react";
 import { ErroBase, api } from "@/lib/api";
+import { CHAVES } from "@/lib/semRede";
 import { DOC_IDENT, DOCUMENTO, FORMA, ORIGEM, data, hojeEmLuanda, kz, plural, quantidade, somaDias } from "@/lib/formato";
 import type { Cliente, Conta, DocIdent, Disponibilidade, Eu, Forma, ProdutoBoss } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
-import { Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
+import { AvisoCopia, Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
 
 const FORMAS = (Object.keys(FORMA) as Forma[]).map((f) => ({ v: f, nome: FORMA[f] }));
 
@@ -220,7 +221,7 @@ function FolhaCheckout({ c, onFeito }: { c: Conta; onFeito: (c: Conta) => void }
 }
 
 function Reserva({ eu, id }: { eu: Eu; id: string }) {
-  const { dados: c, erro, recarregar, setDados } = useCarga(() => api.conta(id), [id]);
+  const { dados: c, erro, recarregar, copiaEm, setDados } = useCarga(() => api.conta(id), [id], CHAVES.conta(id));
   const disp = useQuartosLivres(c);
   const [folha, setFolha] = useState<null | "caucao" | "checkin" | "extra" | "checkout" | "cancelar" | "recusar" | "saida" | "quarto">(null);
   const [motivo, setMotivo] = useState("");
@@ -239,6 +240,8 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
   return (
     <div className="mx-auto max-w-2xl space-y-5">
       <Link href="/reservas" className="inline-flex items-center gap-1 text-sm font-semibold text-muted"><ArrowLeft size={15} aria-hidden />Reservas</Link>
+      {copiaEm && <AvisoCopia em={copiaEm} />}
+      {copiaEm && <p className="text-sm text-muted">Check-in, check-out, caução e a conta precisam de internet.</p>}
       <div className="card space-y-3 p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">

@@ -3,6 +3,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Copy, ExternalLink, Pencil, Plus } from "lucide-react";
 import { api } from "@/lib/api";
+import { aparelhoId } from "@/lib/semRede";
 import { enderecoPublico } from "@/lib/config";
 import { EQUIPA_NO_BOSS, ordemNaEquipa } from "@/lib/casas";
 import { PAPEL, kz } from "@/lib/formato";
@@ -341,7 +342,66 @@ function Equipa({ eu }: { eu: Eu }) {
   );
 }
 
-const ABAS = { hotel: "Hotel", online: "Reserva online", quartos: "Quartos", verificacao: "Verificação", equipa: "Equipa" } as const;
+/**
+ * Sem internet: o gerente escolhe o aparelho da recepção que pode fazer reservas quando a internet falha (só um, para
+ * dois aparelhos não darem o mesmo quarto). Os outros só consultam durante a falha. Escolhe-se com ligação, no próprio
+ * aparelho.
+ */
+function SemInternet() {
+  const este = aparelhoId();
+  const { dados, erro, recarregar, setDados } = useCarga(() => api.copiaReservas(este, 0), []);
+  const [nome, setNome] = useState("Recepção");
+  const a = useAccao();
+  if (erro && !dados) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
+  if (!dados) return <Carregar />;
+  const ap = dados.aparelho;
+  return (
+    <div className="space-y-4">
+      <section className="card space-y-3 p-5">
+        <h2 className="font-display text-lg font-bold">Quando a internet falha</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-[15px]">
+          <li>A aplicação abre neste aparelho com a última cópia dos dados (o dia, as reservas, o mapa e a limpeza), com o aviso «sem internet».</li>
+          <li>A limpeza continua a marcar os quartos e a verificá-los. Tudo segue sozinho quando a ligação voltar.</li>
+          <li>As reservas só se fazem num aparelho: o que escolher aqui. Ficam provisórias e o BOSS confirma-as quando a ligação voltar; se o quarto entretanto tiver sido dado, dá outro do mesmo tipo e avisa no ecrã Hoje.</li>
+          <li>Check-in, check-out, caução, contas e facturas precisam de internet.</li>
+        </ul>
+        <p className="text-sm text-muted">Para a aplicação abrir sem internet, cada aparelho tem de a ter aberto antes com ligação. Instale-a no ecrã inicial e não limpe os dados do navegador enquanto houver coisas por enviar.</p>
+      </section>
+      <section className="card space-y-3 p-5">
+        <h2 className="font-display text-lg font-bold">Aparelho das reservas sem internet</h2>
+        {ap ? (
+          <p className="text-[15px]">
+            {ap.este ? <><span className="font-semibold">Este aparelho</span> («{ap.nome}»)</> : <>O aparelho <span className="font-semibold">«{ap.nome}»</span></>} faz as reservas quando a internet falha.
+          </p>
+        ) : (
+          <p className="text-[15px]">Ainda nenhum aparelho faz reservas sem internet: sem ligação, ninguém reserva.</p>
+        )}
+        <Erro texto={a.erro} />
+        {!ap?.este && (
+          <form className="flex flex-wrap items-end gap-2" onSubmit={async (e) => {
+            e.preventDefault();
+            const r = await a.fazer(() => api.aparelhoReservasDefinir(este, nome));
+            if (r) setDados(r);
+          }}>
+            <div className="min-w-48 flex-1">
+              <label className="field-label" htmlFor="ap-nome">Nome deste aparelho</label>
+              <input id="ap-nome" className="field" maxLength={60} value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Recepção · computador" required />
+            </div>
+            <button type="submit" className="btn btn-primary" disabled={a.ocupado || !nome.trim()}>{ap ? "Passar para este aparelho" : "Usar este aparelho"}</button>
+          </form>
+        )}
+        {ap && (
+          <button type="button" className="btn btn-ghost btn-sm" disabled={a.ocupado} onClick={async () => {
+            const r = await a.fazer(() => api.aparelhoReservasDefinir(null));
+            if (r) setDados(r);
+          }}>Deixar de reservar sem internet</button>
+        )}
+      </section>
+    </div>
+  );
+}
+
+const ABAS = { hotel: "Hotel", online: "Reserva online", quartos: "Quartos", verificacao: "Verificação", equipa: "Equipa", "sem-internet": "Sem internet" } as const;
 type Aba = keyof typeof ABAS;
 
 function Gestao({ eu }: { eu: Eu }) {
@@ -366,6 +426,7 @@ function Gestao({ eu }: { eu: Eu }) {
       {aba === "quartos" && <Quartos />}
       {aba === "verificacao" && <Verificacao />}
       {aba === "equipa" && <Equipa eu={eu} />}
+      {aba === "sem-internet" && <SemInternet />}
     </div>
   );
 }

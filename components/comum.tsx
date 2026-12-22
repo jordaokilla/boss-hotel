@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mensagem } from "@/lib/api";
+import { comCopia } from "@/lib/semRede";
+import { data, hojeEmLuanda, hora } from "@/lib/formato";
 import { ESTADO_RESERVA, LIMPEZA } from "@/lib/formato";
 import type { EstadoReserva, Limpeza } from "@/lib/tipos";
 
@@ -43,25 +45,39 @@ export function LimpezaPill({ estado }: { estado: Limpeza }) {
   return <span className={`pill ${COR_LIMPEZA[estado]}`}>{LIMPEZA[estado]}</span>;
 }
 
-/** Carrega dados de uma função e volta a carregar quando `deps` mudam, quando se pede e quando o ecrã volta a aparecer. */
-export function useCarga<T>(carregar: () => Promise<T>, deps: unknown[]) {
+/**
+ * Carrega dados de uma função e volta a carregar quando `deps` mudam, quando se pede e quando o ecrã volta a aparecer.
+ * Com `chave`, guarda a última resposta no aparelho e, sem internet, mostra-a (`copiaEm` diz de quando é).
+ */
+export function useCarga<T>(carregar: () => Promise<T>, deps: unknown[], chave?: string | null) {
   const [dados, setDados] = useState<T | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const [copiaEm, setCopiaEm] = useState<number | null>(null);
   const funcao = useRef(carregar);
+  const chaveRef = useRef(chave);
   useEffect(() => {
     funcao.current = carregar;
+    chaveRef.current = chave;
   });
-  const chave = JSON.stringify(deps);
+  const chaveDeps = JSON.stringify([deps, chave ?? null]);
   const recarregar = useCallback(async () => {
     try {
-      setDados(await funcao.current());
+      const c = chaveRef.current;
+      if (c) {
+        const r = await comCopia(c, funcao.current);
+        setDados(r.dados);
+        setCopiaEm(r.copiaEm);
+      } else {
+        setDados(await funcao.current());
+        setCopiaEm(null);
+      }
       setErro(null);
     } catch (err) {
       setErro(mensagem(err));
     }
-    // `chave` muda quando os dados a pedir mudam (o dia, a reserva): volta a carregar.
+    // `chaveDeps` muda quando os dados a pedir mudam (o dia, a reserva): volta a carregar.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chave]);
+  }, [chaveDeps]);
   useEffect(() => {
     const t = setTimeout(recarregar, 0);
     const aoVoltar = () => document.visibilityState === "visible" && recarregar();
@@ -71,7 +87,20 @@ export function useCarga<T>(carregar: () => Promise<T>, deps: unknown[]) {
       document.removeEventListener("visibilitychange", aoVoltar);
     };
   }, [recarregar]);
-  return { dados, erro, recarregar, setDados };
+  return { dados, erro, recarregar, setDados, copiaEm };
+}
+
+/** «Sem internet · cópia das 10:42»: por cima dos dados que vieram do aparelho. */
+export function AvisoCopia({ em }: { em: number | null | undefined }) {
+  if (!em) return null;
+  const iso = new Date(em).toISOString();
+  const dia = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Luanda" }).format(new Date(em));
+  const quando = dia === hojeEmLuanda() ? `das ${hora(iso)}` : `de ${data(dia)}, às ${hora(iso)}`;
+  return (
+    <p className="rounded-xl border border-line bg-divider px-3.5 py-2 text-sm text-muted" role="status">
+      Sem internet · a mostrar a cópia {quando}, guardada neste aparelho.
+    </p>
+  );
 }
 
 /** Botão de acção que mostra «a fazer…» e o erro por baixo. */

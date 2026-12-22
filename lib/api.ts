@@ -1,26 +1,54 @@
 "use client";
 import { supabase, supabasePublico } from "./supabase";
+import { marcarLigado, marcarSemRede } from "./sem-rede/ligacao";
 import type {
   Cliente, Conta, Disponibilidade, DisponibilidadePublica, Eu, Fecho, FechoGuardado, Forma, Hospede, HotelPublico, Mapa,
-  ItemVerificacao, EstadoItem, MembroEquipa, Origem, Painel, ProblemasAbertos, VerificacoesDoDia, Papel, SaldosPorPagar, PedidoFeito, ProdutoBoss, Quarto, QuartoLimpeza, Reserva, TipoQuarto, Limpeza, DocIdent,
+  ItemVerificacao, EstadoItem, RespostaSemRede, CopiaReservas, AvisoSemRede, MembroEquipa, Origem, Painel, ProblemasAbertos, VerificacoesDoDia, Papel, SaldosPorPagar, PedidoFeito, ProdutoBoss, Quarto, QuartoLimpeza, Reserva, TipoQuarto, Limpeza, DocIdent,
 } from "./tipos";
+
+export const SEM_LIGACAO = "Sem ligação ao servidor. Verifique a internet e tente de novo.";
+
+/** A falha é de rede (sem internet, servidor fora de alcance), e não uma resposta da base. */
+export function eFalhaDeRede(err: unknown): boolean {
+  if (err instanceof ErroBase) return err.rede;
+  const m = err && typeof err === "object" && "message" in err ? String((err as { message: unknown }).message) : String(err ?? "");
+  return !m || m === SEM_LIGACAO || /fetch|network|Failed to|Load failed/i.test(m);
+}
 
 /** Mensagem para a pessoa: a da base (já em português) ou uma genérica quando a falha é de rede. */
 export function mensagem(err: unknown): string {
   const m = err && typeof err === "object" && "message" in err ? String((err as { message: unknown }).message) : "";
-  if (!m || /fetch|network|Failed to|Load failed/i.test(m)) return "Sem ligação ao servidor. Verifique a internet e tente de novo.";
+  if (!m || /fetch|network|Failed to|Load failed/i.test(m)) return SEM_LIGACAO;
   if (/JWT|token/i.test(m)) return "A sessão terminou. Entre de novo.";
   return m;
 }
 
 /** Erro da base com o código (para os casos que pedem confirmação: quarto por limpar, caução ao cancelar). */
 export class ErroBase extends Error {
-  constructor(message: string, public codigo: string | null) { super(message); }
+  /** true quando o pedido nem chegou à base (sem internet). */
+  public rede: boolean;
+  constructor(message: string, public codigo: string | null) {
+    super(message);
+    this.rede = message === SEM_LIGACAO;
+  }
 }
 
 async function rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
-  const { data, error } = await supabase().schema("hotel").rpc(fn, args);
-  if (error) throw new ErroBase(mensagem(error), (error as { code?: string }).code ?? null);
+  let resposta;
+  try {
+    resposta = await supabase().schema("hotel").rpc(fn, args);
+  } catch (err) {
+    marcarSemRede();
+    throw new ErroBase(mensagem(err), null);
+  }
+  const { data, error } = resposta;
+  if (error) {
+    const e = new ErroBase(mensagem(error), (error as { code?: string }).code ?? null);
+    if (e.rede) marcarSemRede();
+    else marcarLigado();
+    throw e;
+  }
+  marcarLigado();
   return data as T;
 }
 
@@ -144,6 +172,18 @@ export const api = {
   fecho: (dia?: string | null) => rpc<Fecho>("fecho", { p_dia: dia ?? null }),
   fechoFechar: (dia?: string | null, nota?: string | null) => rpc<Fecho>("fecho_fechar", { p_dia: dia ?? null, p_nota: nota ?? null }),
   fechos: () => rpc<FechoGuardado[]>("fechos"),
+
+  // --- sem internet (cada envio leva o número único dado no aparelho; repetir não faz duas vezes)
+  limpezaSemRede: (envio: string, quarto: string, estado: Limpeza, feitaEm: string, aparelho: string) =>
+    rpc<RespostaSemRede & { quartos: QuartoLimpeza[] }>("limpeza_sem_rede", { p_envio: envio, p_quarto: quarto, p_estado: estado, p_feita_em: feitaEm, p_aparelho: aparelho }),
+  limpezaVerificarSemRede: (envio: string, quarto: string, respostas: { item: string; estado: EstadoItem; nota: string | null }[], nota: string | null, feitaEm: string, aparelho: string) =>
+    rpc<RespostaSemRede & { problemas: number; quartos: QuartoLimpeza[] }>("limpeza_verificar_sem_rede", { p_envio: envio, p_quarto: quarto, p_respostas: respostas, p_nota: nota, p_feita_em: feitaEm, p_aparelho: aparelho }),
+  reservaSemRede: (envio: string, p: DadosReserva, feitaEm: string, aparelho: string) =>
+    rpc<RespostaSemRede & { reserva: Reserva | null }>("reserva_sem_rede", { p_envio: envio, p, p_feita_em: feitaEm, p_aparelho: aparelho }),
+  copiaReservas: (aparelho: string, dias = 120) => rpc<CopiaReservas>("copia_reservas", { p_aparelho: aparelho, p_dias: dias }),
+  aparelhoReservasDefinir: (aparelho: string | null, nome?: string | null) => rpc<CopiaReservas>("aparelho_reservas_definir", { p_aparelho: aparelho, p_nome: nome ?? null }),
+  enviosAvisos: () => rpc<AvisoSemRede[]>("envios_avisos"),
+  envioVisto: (envio: string) => rpc<AvisoSemRede[]>("envio_visto", { p_envio: envio }),
 };
 
 /** A reserva online, sem login (página do hotel ou formulário incorporado no website dele). */
