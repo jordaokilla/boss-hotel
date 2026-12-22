@@ -61,7 +61,13 @@ export interface TipoQuarto {
   product_id: string | null;
   produto: string | null;
   preco_noite: number | null;
+  /** Quartos do grupo: os do próprio tipo ou, se usa os quartos de outro, os desse. */
   quartos: number;
+  /** O tipo de que este usa os quartos (por exemplo «solteiro duplo» usa os do «solteiro»). Nulo: tem quartos próprios. */
+  usa_quartos_de?: string | null;
+  usa_quartos_de_nome?: string | null;
+  /** Até quantas reservas deste tipo por noite (só num tipo que usa os quartos de outro). Nulo: sem limite. */
+  limite_noite?: number | null;
 }
 
 export interface Quarto {
@@ -168,6 +174,8 @@ export interface Conta extends Reserva {
 
 export interface Disponibilidade {
   tipo_id: string;
+  /** O tipo de que este usa os quartos: os seus quartos_livres são os desse. */
+  usa_quartos_de?: string | null;
   nome: string;
   capacidade: number;
   ordem: number;
@@ -182,9 +190,10 @@ export interface Mapa {
   de: string;
   ate: string;
   hoje: string;
-  quartos: { id: string; nome: string; piso: string | null; tipo_id: string; tipo: string; limpeza: Limpeza }[];
-  reservas: { id: string; numero: number; estado: EstadoReserva; quarto_id: string | null; tipo_id: string; entrada: string; saida: string; hospede: string; pessoas: number }[];
-  livres_por_dia: { tipo_id: string; tipo: string; dias: number[] }[];
+  quartos: { id: string; nome: string; piso: string | null; tipo_id: string; tipo: string; limpeza: Limpeza; montado_como?: string | null }[];
+  reservas: { id: string; numero: number; estado: EstadoReserva; quarto_id: string | null; tipo_id: string; tipo?: string; entrada: string; saida: string; hospede: string; pessoas: number }[];
+  /** Os tipos que usam os quartos de outro (usa_quartos_de) aparecem por baixo dos quartos desse. */
+  livres_por_dia: { tipo_id: string; tipo: string; usa_quartos_de?: string | null; dias: number[] }[];
 }
 
 export interface MembroEquipa {
@@ -211,6 +220,8 @@ export interface QuartoLimpeza {
   ocupado: boolean;
   sai_hoje: boolean;
   chega_hoje: boolean;
+  /** O próximo hóspede comprou outro tipo do mesmo grupo: o quarto tem de ser montado para ele (pôr ou tirar a cama). */
+  preparar?: { tipo: string; capacidade: number; antes: string; capacidade_antes: number } | null;
   /** Problemas por resolver da última verificação (só o item e o estado). */
   problemas?: { item: string; estado: Exclude<EstadoItem, "ok"> }[];
   verificado_em?: string | null;
