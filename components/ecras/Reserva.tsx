@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, CloudOff, Mail, Phone, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, CloudOff, Mail, Phone, Plus, Printer, Trash2 } from "lucide-react";
 import { ErroBase, api } from "@/lib/api";
 import { CHAVES, checkinSemRede, checkinsPorEnviar } from "@/lib/semRede";
 import { useFila, useLigacao } from "@/lib/sem-rede/react";
@@ -10,6 +10,7 @@ import { DOC_IDENT, DOCUMENTO, FORMA, ORIGEM, data, hojeEmLuanda, kz, plural, qu
 import type { Cliente, Conta, DocIdent, Disponibilidade, Eu, Forma, ProdutoBoss } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
+import { ImprimirDocumento } from "@/components/ImprimirDocumento";
 import { AvisoCopia, Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
 
 const FORMAS = (Object.keys(FORMA) as Forma[]).map((f) => ({ v: f, nome: FORMA[f] }));
@@ -254,6 +255,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
   const [comCaucao, setComCaucao] = useState(false);
   const [novaSaida, setNovaSaida] = useState("");
   const [novoQuarto, setNovoQuarto] = useState("");
+  const [imprimir, setImprimir] = useState<{ invoiceId: string; numero: string; nome: string } | null>(null);
   const a = useAccao();
   if (erro && !c) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
   if (!c) return <Carregar />;
@@ -264,6 +266,8 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
   const actualizar = async () => { await recarregar(); setFolha(null); };
   const livres = quartosLivres(disp);
   const resultado = c.resultado;
+  // A factura que o check-out acabou de emitir (a última «factura da estadia» da reserva).
+  const facturaFinal = resultado ? [...c.documentos].reverse().find((d) => d.papel === "factura" && d.invoice_id) ?? null : null;
 
   return (
     <div className="mx-auto max-w-2xl space-y-5">
@@ -313,6 +317,13 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
           </p>
           {resultado.devolver > 0 && <p className="font-bold">Devolva {kz(resultado.devolver)} ao hóspede.</p>}
         </div>
+      )}
+
+      {facturaFinal?.invoice_id && (
+        <section className="card space-y-3 p-4">
+          <h2 className="font-display text-lg font-bold">Imprimir a factura</h2>
+          <ImprimirDocumento invoiceId={facturaFinal.invoice_id} texto={`Imprimir ${resultado?.tipo === "FR" ? "a Factura-Recibo" : "a Factura"}`} semRede={semRede} />
+        </section>
       )}
 
       <Erro texto={a.erro} />
@@ -380,13 +391,20 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
           <h2 className="font-display text-lg font-bold">Documentos no BOSS</h2>
           <ul className="card divide-y divide-line px-4">
             {c.documentos.map((d) => (
-              <li key={d.numero} className="flex justify-between gap-3 py-3 text-[15px]">
+              <li key={d.numero} className="flex items-center justify-between gap-3 py-3 text-[15px]">
                 <span className="min-w-0"><span className="block truncate font-semibold">{d.numero}</span><span className="text-sm text-muted">{DOCUMENTO[d.papel]}{d.forma ? ` · ${FORMA[d.forma]}` : ""}</span></span>
-                <span className="shrink-0 tabular-nums">{kz(d.total)}</span>
+                <span className="flex shrink-0 items-center gap-1 tabular-nums">
+                  {kz(d.total)}
+                  {d.invoice_id && (
+                    <button type="button" className="rounded-lg p-2 text-muted hover:text-ink" aria-label={`Imprimir ${d.numero}`} onClick={() => setImprimir({ invoiceId: d.invoice_id!, numero: d.numero, nome: DOCUMENTO[d.papel] })}>
+                      <Printer size={18} aria-hidden />
+                    </button>
+                  )}
+                </span>
               </li>
             ))}
           </ul>
-          <p className="text-xs text-muted">Estes documentos estão na Facturação do BOSS, de onde se imprimem e enviam.</p>
+          <p className="text-xs text-muted">Imprima aqui em A4 ou em talão. Os documentos também estão na Facturação do BOSS, de onde se enviam ao cliente.</p>
         </section>
       )}
 
@@ -394,6 +412,14 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
       <Folha aberta={folha === "checkin"} titulo="Check-in" onFechar={() => setFolha(null)}><FolhaCheckin c={c} disp={disp} semRede={semRede} onFeito={(r, guardado) => { feito(r); setCheckinGuardado(!!guardado); }} /></Folha>
       <Folha aberta={folha === "extra"} titulo="Lançar na conta" onFechar={() => setFolha(null)}><FolhaExtra c={c} onFeito={feito} /></Folha>
       <Folha aberta={folha === "checkout"} titulo="Check-out" onFechar={() => setFolha(null)}><FolhaCheckout c={c} onFeito={feito} /></Folha>
+      <Folha aberta={imprimir !== null} titulo={imprimir ? `Imprimir ${imprimir.numero}` : "Imprimir"} onFechar={() => setImprimir(null)}>
+        {imprimir && (
+          <div className="space-y-3">
+            <p className="text-sm text-muted">{imprimir.nome}</p>
+            <ImprimirDocumento key={imprimir.invoiceId} invoiceId={imprimir.invoiceId} semRede={semRede} />
+          </div>
+        )}
+      </Folha>
       <Folha aberta={folha === "quarto"} titulo={c.estado === "em_casa" ? "Mudar de quarto" : "Quarto da reserva"} onFechar={() => setFolha(null)}>
         <form className="space-y-3" onSubmit={async (e) => {
           e.preventDefault();

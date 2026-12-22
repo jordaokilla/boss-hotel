@@ -1,7 +1,9 @@
-// CÓPIA de appbossao (src/lib/invoiceReceipt.ts, só com os caminhos das importações mudados, commit 492fe97). Não alterar aqui: mudar no BOSS e copiar de novo.
+// CÓPIA de appbossao (src/lib/invoiceReceipt.ts, só com os caminhos das importações mudados, commit 61a0896). Não alterar aqui: mudar no BOSS e copiar de novo.
 import { displayDocumentNumber } from "./documentNumber";
 import { isQuoteDocument, isTransportDocument } from "./deliveryNote";
 import { VAT_EXEMPTION_MAP } from "./vat-exemptions";
+import { formatQuantity } from "./quantity";
+import { paymentMethodLabel } from "./paymentMethods";
 import { BOSS_AGT_CERTIFICATE } from "./certificate";
 import { agtQrDocumentNo, agtQrUrl } from "./agt-qr";
 import { documentIssuerContact, type DocumentEstablishment } from "./establishment-core";
@@ -25,6 +27,8 @@ export interface ReceiptData {
     external_reference?: string | null;
     hash?: string | null;
     notes?: string | null;
+    /** Factura-Recibo: como foi paga (NU, MB, TB...). */
+    payment_method?: string | null;
   };
   items: Array<{
     description: string;
@@ -44,6 +48,8 @@ export interface ReceiptData {
   establishment?: DocumentEstablishment | null;
   /** QR já convertido em data URL (vazio nas proformas, que não têm valor fiscal). */
   qrDataUrl?: string | null;
+  /** Nome de quem emitiu o documento (ou o criou, num rascunho). Vazio: o talão não traz a linha. */
+  issuedByName?: string | null;
   /** Recibo: os documentos pagos e as notas de crédito abatidas (`credit`), com o valor sempre positivo. */
   payments?: ReceiptPayment[];
 }
@@ -128,13 +134,13 @@ export function buildReceiptHtml(data: ReceiptData, width: ReceiptWidth = 80): s
 
   // A guia de remessa não é documento de venda: só a quantidade e a descrição, sem preços nem totais.
   const lines = isDeliveryNote
-    ? items.map((it) => `<div class="item row"><span class="desc">${escapeHtml(it.description)}</span><span>${escapeHtml(Number(it.quantity))}</span></div>`).join("")
+    ? items.map((it) => `<div class="item row"><span class="desc">${escapeHtml(it.description)}</span><span>${escapeHtml(formatQuantity(it.quantity))}</span></div>`).join("")
     : items.map((it) => {
       const disc = Number(it.discount_percent) || 0;
       const rate = Number(it.vat_rate) || 0;
       const exemption = !rate && it.tax_exemption_code ? ` (${escapeHtml(it.tax_exemption_code)})` : "";
       return `<div class="item"><div class="desc">${escapeHtml(it.description)}</div>
-      <div class="row"><span>${escapeHtml(Number(it.quantity))} x ${escapeHtml(money(it.unit_price, cur))}${disc ? ` (-${disc}%)` : ""}</span><span>${escapeHtml(money(it.total, cur))}</span></div>
+      <div class="row"><span>${escapeHtml(formatQuantity(it.quantity))} x ${escapeHtml(money(it.unit_price, cur))}${disc ? ` (-${disc}%)` : ""}</span><span>${escapeHtml(money(it.total, cur))}</span></div>
       <div class="muted">IVA ${escapeHtml(rate)}%${exemption}</div></div>`;
     }).join("");
 
@@ -148,6 +154,7 @@ export function buildReceiptHtml(data: ReceiptData, width: ReceiptWidth = 80): s
   const totalQty = items.reduce((t, it) => t + (Number(it.quantity) || 0), 0);
 
   const retention = Number(invoice.retention_rate) || 0;
+  const methodLabel = invoice.document_type === "FR" ? paymentMethodLabel(invoice.payment_method) : null;
   // Num documento de um estabelecimento, a morada e o telefone são os do estabelecimento (documentIssuerContact).
   const contact = documentIssuerContact(company, settings, data.establishment);
   const address = contact.address;
@@ -187,6 +194,7 @@ export function buildReceiptHtml(data: ReceiptData, width: ReceiptWidth = 80): s
   ${client?.name ? `<div class="row"><span>${invoice.document_type === "AF" ? "Fornecedor" : "Cliente"}</span><span>${escapeHtml(client.name)}</span></div>` : ""}
   <div class="row"><span>NIF</span><span>${escapeHtml(clientNif)}</span></div>
   ${invoice.external_reference ? `<div class="row"><span>Ref.</span><span>${escapeHtml(invoice.external_reference)}</span></div>` : ""}
+  ${data.issuedByName ? `<div class="row"><span>${invoice.status === "draft" ? "Criado por" : "Emitido por"}</span><span>${escapeHtml(data.issuedByName)}</span></div>` : ""}
   <div class="sep"></div>
   ${isReceipt && payments.length
     ? `${paymentLines}
@@ -201,7 +209,8 @@ export function buildReceiptHtml(data: ReceiptData, width: ReceiptWidth = 80): s
   <div class="row"><span>Subtotal</span><span>${escapeHtml(money(invoice.subtotal, cur))}</span></div>
   ${vatRows}
   ${retention ? `<div class="row"><span>Retenção ${escapeHtml(retention)}%</span><span></span></div>` : ""}
-  <div class="row total"><span>${isReceipt ? "TOTAL RECEBIDO" : "TOTAL"}</span><span>${escapeHtml(money(invoice.total, cur))}</span></div>`}
+  <div class="row total"><span>${isReceipt ? "TOTAL RECEBIDO" : "TOTAL"}</span><span>${escapeHtml(money(invoice.total, cur))}</span></div>
+  ${methodLabel ? `<div class="row"><span>Pagamento</span><span>${escapeHtml(methodLabel)}</span></div>` : ""}`}
   <div class="sep"></div>
   ${invoice.notes ? `<div class="muted">${escapeHtml(invoice.notes)}</div><div class="sep"></div>` : ""}
   ${isDeliveryNote
