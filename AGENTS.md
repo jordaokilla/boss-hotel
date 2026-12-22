@@ -23,7 +23,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   factura» e cada documento da estadia tem o botão de imprimir. O papel escolhe-se na hora (A4, o normal no hotel, ou
   talão de 80/58 mm) e fica guardado no aparelho. O A4 é o PDF da Facturação do BOSS (função `generate-invoice-pdf`,
   que confere a empresa e o estabelecimento); o talão é o `buildReceiptHtml` do BOSS (cópias em `lib/boss/`) com os
-  dados do guiché `hotel.talao` (migração `20270503090000_hotel_talao.sql`: só gerente e recepção, só documentos do
+  dados do guiché `hotel.talao` (migração `20270504090000_hotel_talao.sql`: só gerente e recepção, só documentos do
   hotel). Os caminhos de impressão seguem `src/lib/printInvoice.ts` do BOSS (moldura no computador, na própria página
   no Android, PDF pela partilha no iPhone e nas aplicações instaladas).
 - Reserva online: `/reservar/<código>` (sem login) e o mesmo formulário dentro do website do hotel com
