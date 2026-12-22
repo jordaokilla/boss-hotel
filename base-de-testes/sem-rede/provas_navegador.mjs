@@ -105,6 +105,13 @@ try {
   await p.getByRole("button", { name: /Nova reserva/ }).click();
   await p.getByText(/a reserva fica provisória/).waitFor({ timeout: 10000 });
   await p.fill("#n-entrada", dia(HOJE, 1)); await p.fill("#n-saida", dia(HOJE, 3));
+  // Quartos partilhados: o «Single duplo» vende os quartos do Single (102 em casa, 105 reservado amanhã).
+  await p.getByRole("button", { name: /^Single duplo/ }).click();
+  const partilhados = await p.locator("#n-quarto option").allTextContents();
+  ok(partilhados.some((o) => o.includes("101")) && partilhados.some((o) => o.includes("106")) && !partilhados.some((o) => o.includes("102")) && !partilhados.some((o) => o.includes("105")) && !partilhados.some((o) => o.includes("203")),
+     "quartos partilhados: o Single duplo lista os quartos livres do Single", partilhados.join(" | "));
+  ok(await p.getByRole("button", { name: /^Single duplo/ }).getByText(/4 livres/).isVisible().catch(() => false), "quartos partilhados: 4 livres no grupo do Single");
+  await foto(p, "15-quartos-partilhados-sem-internet");
   await p.getByRole("button", { name: /^Duplo/ }).click();
   const opcoes = await p.locator("#n-quarto option").allTextContents();
   ok(!opcoes.some((o) => o.includes("208")) && opcoes.some((o) => o.includes("203")), "disponibilidade local: tira os quartos ocupados", opcoes.join(" | "));

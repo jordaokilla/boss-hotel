@@ -1,12 +1,14 @@
 // Dados do hotel de demonstração (Hotel Baía Azul, base de testes), simplificados, para simular a base no navegador.
 const HOTEL = { id: "42d005f3-dd63-4af6-ac55-d24b843b4260", nome: "Hotel Baía Azul", morada: "Ilha de Luanda, Rua da Praia, 7", telefone: "+244 900 000 000", hora_saida: "12:00", hora_entrada: "14:00", aluguer_horas: true, largura_talao: 80, codigo_publico: "baia-azul", email_reservas: null, reservas_online: true };
-const T = { S: "df79eaec-3678-46f2-a246-9bbdf2c42481", D: "9d519726-205d-458d-9a0c-14b5c5eda516", U: "02dfda3e-71f0-4f52-9e84-e402e75d935a" };
+const T = { SD: "5b0c2f4e-8a61-4c3e-9d7a-1f2e3d4c5b6a", S: "df79eaec-3678-46f2-a246-9bbdf2c42481", D: "9d519726-205d-458d-9a0c-14b5c5eda516", U: "02dfda3e-71f0-4f52-9e84-e402e75d935a" };
 export const TIPOS = [
   { tipo_id: T.S, nome: "Single", capacidade: 1, ordem: 1, preco_noite: 34200 },
   { tipo_id: T.D, nome: "Duplo", capacidade: 2, ordem: 2, preco_noite: 45600 },
   { tipo_id: T.U, nome: "Suite", capacidade: 4, ordem: 3, preco_noite: 74100 },
+  // Quartos partilhados: vende os quartos do Single (como o solteiro duplo do Pedras Negras).
+  { tipo_id: T.SD, nome: "Single duplo", capacidade: 2, ordem: 4, preco_noite: 39900, usa_quartos_de: T.S, limite_noite: null },
 ];
-const nomeTipo = { [T.S]: "Single", [T.D]: "Duplo", [T.U]: "Suite" };
+const nomeTipo = { [T.SD]: "Single duplo", [T.S]: "Single", [T.D]: "Duplo", [T.U]: "Suite" };
 // nome, tipo, limpeza, ocupado, sai_hoje, chega_hoje
 const Q = [
   ["101", T.S, "limpo", 0, 0, 0], ["102", T.S, "a_limpar", 1, 0, 0], ["103", T.S, "limpo", 1, 1, 0], ["104", T.S, "limpo", 1, 1, 0], ["105", T.S, "limpo", 1, 1, 0], ["106", T.S, "sujo", 0, 0, 0],
