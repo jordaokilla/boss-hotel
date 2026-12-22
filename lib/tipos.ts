@@ -366,9 +366,11 @@ export interface CopiaReservas {
   gerado_em: string;
   /** O aparelho que pode reservar sem internet; nulo = nenhum escolhido. `este`: é este aparelho. */
   aparelho: { nome: string; este: boolean; definido_em: string } | null;
-  tipos: { tipo_id: string; nome: string; capacidade: number; ordem: number; preco_noite: number }[];
+  /** usa_quartos_de: o tipo cujos quartos este vende (quartos partilhados); limite_noite: só nesses tipos. */
+  tipos: { tipo_id: string; nome: string; capacidade: number; ordem: number; preco_noite: number; usa_quartos_de?: string | null; limite_noite?: number | null }[];
   quartos: { id: string; nome: string; piso: string | null; tipo_id: string }[];
-  reservas: { id: string; quarto_id: string | null; tipo_id: string; entrada: string; saida: string }[];
+  /** tipo_id: o grupo de quartos que a reserva gasta; tipo_reservado: o tipo vendido. */
+  reservas: { id: string; quarto_id: string | null; tipo_id: string; tipo_reservado?: string; entrada: string; saida: string }[];
 }
 
 /** O que chegou de um aparelho sem internet e precisa de atenção (hotel.envios_avisos). */

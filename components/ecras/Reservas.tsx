@@ -145,7 +145,7 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
           <CloudOff size={16} aria-hidden className="mt-0.5 shrink-0" />
           <span>
             <span className="font-semibold">Sem internet: a reserva fica provisória.</span>{" "}
-            Os quartos livres vêm da cópia {copia.copiaEm ? `das ${hora(new Date(copia.copiaEm).toISOString())}` : "guardada"}. Quando a ligação voltar, o BOSS confirma-a; se o quarto entretanto tiver sido dado, escolhe outro do mesmo tipo e avisa.
+            Os quartos livres vêm da cópia {copia.copiaEm ? `das ${hora(new Date(copia.copiaEm).toISOString())}` : "guardada"}. Quando a ligação voltar, o BOSS confirma-a; se o quarto entretanto tiver sido dado, escolhe outro que o tipo possa usar e avisa.
           </span>
         </p>
       )}
@@ -388,7 +388,7 @@ function Reservas() {
               {guardada.args.resumo.quarto ? `, no quarto ${guardada.args.resumo.quarto}` : `, ${guardada.args.resumo.tipo}`}, ficou guardada neste aparelho.
             </p>
             <p className="text-sm text-muted">
-              Quando a internet voltar, segue sozinha para o BOSS. Se o quarto já tiver sido dado entretanto, o BOSS escolhe outro do mesmo tipo; se não houver lugar, avisa para contactar o hóspede. Não feche a sessão nem limpe os dados do navegador até ela seguir.
+              Quando a internet voltar, segue sozinha para o BOSS. Se o quarto já tiver sido dado entretanto, o BOSS escolhe outro que o tipo possa usar; se não houver lugar, avisa para contactar o hóspede. Não feche a sessão nem limpe os dados do navegador até ela seguir.
             </p>
             <button type="button" className="btn btn-primary w-full" onClick={() => { setGuardada(null); mesmaPagina("/reservas"); }}>Feito</button>
           </div>

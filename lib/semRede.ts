@@ -247,21 +247,37 @@ export function reservasPorEnviar(fila: Accao[] = filaActual()): Accao<ArgsReser
 }
 
 /**
- * O que está livre para reservar, calculado no aparelho com a cópia (as mesmas regras de hotel.disponibilidade),
- * contando também as reservas provisórias ainda por enviar.
+ * O que está livre para reservar, calculado no aparelho com a cópia (as mesmas regras de hotel.disponibilidade e
+ * hotel._livres), contando também as reservas provisórias ainda por enviar.
+ *
+ * Quartos partilhados: um tipo que «usa os quartos de» outro vende os quartos desse grupo. Cada reserva gasta um quarto
+ * do grupo do seu quarto, ou, sem quarto, do grupo do tipo reservado. Num tipo com limite por noite, o limite menos as
+ * suas reservas também conta.
  */
 export function disponibilidadeLocal(c: CopiaReservas, entrada: string, saida: string, provisorias: Accao<ArgsReserva>[]): Disponibilidade[] {
   const noitesLista: string[] = [];
   for (let d = entrada; d < saida; d = somaDias(d, 1)) noitesLista.push(d);
-  const reservas = [
-    ...c.reservas,
-    ...provisorias.map((a) => ({ id: a.id, quarto_id: a.args.p.quarto_id ?? null, tipo_id: a.args.p.tipo_id, entrada: a.args.p.entrada, saida: a.args.p.saida })),
-  ];
+  const grupoDoTipo = new Map(c.tipos.map((t) => [t.tipo_id, t.usa_quartos_de ?? t.tipo_id]));
   const tipoDoQuarto = new Map(c.quartos.map((q) => [q.id, q.tipo_id]));
+  const reservas = [
+    ...c.reservas.map((r) => ({ ...r, tipo_reservado: r.tipo_reservado ?? r.tipo_id })),
+    ...provisorias.map((a) => {
+      const quarto = a.args.p.quarto_id ?? null;
+      const tipo = a.args.p.tipo_id;
+      return { id: a.id, quarto_id: quarto, tipo_reservado: tipo, entrada: a.args.p.entrada, saida: a.args.p.saida,
+               tipo_id: (quarto ? tipoDoQuarto.get(quarto) : undefined) ?? grupoDoTipo.get(tipo) ?? tipo };
+    }),
+  ];
   return c.tipos.map((t) => {
-    const quartosTipo = c.quartos.filter((q) => q.tipo_id === t.tipo_id);
-    const livres = noitesLista.length === 0 ? 0 : Math.min(...noitesLista.map((n) =>
-      quartosTipo.length - reservas.filter((r) => r.entrada <= n && n < r.saida && (r.quarto_id ? tipoDoQuarto.get(r.quarto_id) ?? r.tipo_id : r.tipo_id) === t.tipo_id).length));
+    const grupo = t.usa_quartos_de ?? t.tipo_id;
+    const limite = t.usa_quartos_de ? t.limite_noite ?? null : null;
+    const quartosTipo = c.quartos.filter((q) => q.tipo_id === grupo);
+    const livres = noitesLista.length === 0 ? 0 : Math.min(...noitesLista.map((n) => {
+      const naNoite = reservas.filter((r) => r.entrada <= n && n < r.saida);
+      const noGrupo = quartosTipo.length - naNoite.filter((r) => r.tipo_id === grupo).length;
+      if (limite === null) return noGrupo;
+      return Math.min(noGrupo, limite - naNoite.filter((r) => r.tipo_reservado === t.tipo_id && r.tipo_id === grupo).length);
+    }));
     const quartosLivres = quartosTipo.filter((q) => !reservas.some((r) => r.quarto_id === q.id && r.entrada < saida && entrada < r.saida));
     return {
       tipo_id: t.tipo_id, nome: t.nome, capacidade: t.capacidade, ordem: t.ordem, preco_noite: t.preco_noite,

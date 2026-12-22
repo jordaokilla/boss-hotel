@@ -362,7 +362,7 @@ function SemInternet() {
         <ul className="list-disc space-y-1.5 pl-5 text-[15px]">
           <li>A aplicação abre neste aparelho com a última cópia dos dados (o dia, as reservas, o mapa e a limpeza), com o aviso «sem internet».</li>
           <li>A limpeza continua a marcar os quartos e a verificá-los. Tudo segue sozinho quando a ligação voltar.</li>
-          <li>As reservas só se fazem num aparelho: o que escolher aqui. Ficam provisórias e o BOSS confirma-as quando a ligação voltar; se o quarto entretanto tiver sido dado, dá outro do mesmo tipo e avisa no ecrã Hoje.</li>
+          <li>As reservas só se fazem num aparelho: o que escolher aqui. Ficam provisórias e o BOSS confirma-as quando a ligação voltar; se o quarto entretanto tiver sido dado, dá outro que o tipo possa usar e avisa no ecrã Hoje.</li>
           <li>O check-in de uma reserva confirmada com quarto atribuído faz-se em qualquer aparelho da recepção, no quarto da reserva. As fichas das chegadas do dia ficam guardadas sozinhas.</li>
           <li>Check-out, caução, contas e facturas precisam de internet.</li>
         </ul>
