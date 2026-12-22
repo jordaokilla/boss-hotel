@@ -21,6 +21,12 @@ function Linha({ nome, valor, forte = false }: { nome: string; valor: React.Reac
   );
 }
 
+/** Os quartos livres, cada um uma vez e com o nome do seu tipo (um tipo que usa os quartos de outro repete-os). */
+function quartosLivres(disp: Disponibilidade[] | null) {
+  const lista = (disp ?? []).filter((d) => !d.usa_quartos_de).flatMap((d) => d.quartos_livres.map((q) => ({ ...q, tipo: d.nome })));
+  return lista.filter((q, i) => lista.findIndex((x) => x.id === q.id) === i);
+}
+
 /** Quartos livres para as noites da reserva (de qualquer tipo: um quarto melhor também serve). */
 function useQuartosLivres(c: Conta | null) {
   const [disp, setDisp] = useState<Disponibilidade[] | null>(null);
@@ -104,7 +110,7 @@ function FolhaCheckin({ c, disp, onFeito }: { c: Conta; disp: Disponibilidade[] 
   const [morada, setMorada] = useState(c.ficha.morada ?? "");
   const [porLimpar, setPorLimpar] = useState<string | null>(null);
   const a = useAccao();
-  const livres = (disp ?? []).flatMap((d) => d.quartos_livres.map((q) => ({ ...q, tipo: d.nome })));
+  const livres = quartosLivres(disp);
   const enviar = async (mesmo: boolean) => {
     setPorLimpar(null);
     try {
@@ -233,7 +239,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
   const hoje = hojeEmLuanda();
   const feito = (r: Conta | null) => { if (r) { setDados(r); setFolha(null); } };
   const actualizar = async () => { await recarregar(); setFolha(null); };
-  const livres = (disp ?? []).flatMap((d) => d.quartos_livres.map((q) => ({ ...q, tipo: d.nome })));
+  const livres = quartosLivres(disp);
   const resultado = c.resultado;
 
   return (

@@ -21,6 +21,13 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   do BOSS.
 - Reserva online: `/reservar/<código>` (sem login) e o mesmo formulário dentro do website do hotel com
   `/incorporar.js`. O Progressier nunca aparece nessas páginas.
+- Tipos que usam os quartos de outro (`hotel.tipos.usa_quartos_de`, migração `20270428090000_hotel_quartos_partilhados.sql`):
+  por exemplo «solteiro duplo» vende os quartos do «solteiro» com o seu preço e as suas pessoas. Os tipos do mesmo
+  grupo partilham os quartos noite a noite (`hotel._livres`, `hotel._grupo`), com limite opcional por noite
+  (`limite_noite`); um quarto pertence sempre a um tipo com quartos próprios. A limpeza recebe «Pôr mais uma cama» /
+  «Tirar a cama a mais» (`preparar` em `limpeza_lista`, `quartos.montado_como`, `hotel.quarto_preparado`). Uma lista de
+  quartos livres que junte os tipos de `disponibilidade` mostra cada quarto uma vez (os tipos com `usa_quartos_de`
+  repetem os quartos do grupo).
 - Verificação dos quartos: ao marcar um quarto como limpo, a limpeza responde à lista do hotel («OK», «Falta» ou
   «Avariado»; Gestão › Verificação) por `hotel.limpeza_verificar`. Os problemas ficam por resolver até a recepção ou o
   gerente os marcarem como resolvidos (ou até uma verificação seguinte dizer «OK») e aparecem em `/verificacoes` e no
