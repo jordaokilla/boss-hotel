@@ -2,13 +2,15 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Mail, Phone, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, CloudOff, Mail, Phone, Plus, Trash2 } from "lucide-react";
 import { ErroBase, api } from "@/lib/api";
+import { CHAVES, checkinSemRede, checkinsPorEnviar } from "@/lib/semRede";
+import { useFila, useLigacao } from "@/lib/sem-rede/react";
 import { DOC_IDENT, DOCUMENTO, FORMA, ORIGEM, data, hojeEmLuanda, kz, plural, quantidade, somaDias } from "@/lib/formato";
 import type { Cliente, Conta, DocIdent, Disponibilidade, Eu, Forma, ProdutoBoss } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
-import { Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
+import { AvisoCopia, Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
 
 const FORMAS = (Object.keys(FORMA) as Forma[]).map((f) => ({ v: f, nome: FORMA[f] }));
 
@@ -101,7 +103,7 @@ function FolhaCaucao({ c, onFeito }: { c: Conta; onFeito: (c: Conta) => void }) 
   );
 }
 
-function FolhaCheckin({ c, disp, onFeito }: { c: Conta; disp: Disponibilidade[] | null; onFeito: (c: Conta) => void }) {
+function FolhaCheckin({ c, disp, semRede, onFeito }: { c: Conta; disp: Disponibilidade[] | null; semRede: boolean; onFeito: (c: Conta, guardado?: boolean) => void }) {
   const [quarto, setQuarto] = useState(c.quarto_id ?? "");
   const [docTipo, setDocTipo] = useState<DocIdent | null>(c.ficha.documento_tipo ?? "bi");
   const [doc, setDoc] = useState(c.ficha.documento ?? "");
@@ -113,6 +115,15 @@ function FolhaCheckin({ c, disp, onFeito }: { c: Conta; disp: Disponibilidade[] 
   const livres = quartosLivres(disp);
   const enviar = async (mesmo: boolean) => {
     setPorLimpar(null);
+    if (semRede) {
+      // Sem internet: o hóspede entra no quarto da reserva e o BOSS regista o check-in quando a ligação voltar.
+      const ficha = { documento_tipo: docTipo!, documento: doc, nacionalidade: nac, nascimento: nasc || null, morada: morada || null };
+      const r = await checkinSemRede(c, ficha);
+      if (!r.resposta) { onFeito({ ...c, estado: "em_casa" }, true); return; }
+      if (r.resposta.estado === "recusado") { a.setErro(r.resposta.mensagem ?? "O check-in não foi registado."); return; }
+      onFeito({ ...c, estado: "em_casa" });
+      return;
+    }
     try {
       const r = await api.checkin(c.id, { quarto_id: quarto || null, documento_tipo: docTipo!, documento: doc, nacionalidade: nac, nascimento: nasc || null, morada: morada || null, mesmo_por_limpar: mesmo });
       onFeito(r);
@@ -123,9 +134,16 @@ function FolhaCheckin({ c, disp, onFeito }: { c: Conta; disp: Disponibilidade[] 
   };
   return (
     <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); await a.fazer(() => enviar(false)); }}>
+      {semRede && (
+        <p className="flex gap-2 rounded-xl bg-divider p-3 text-sm">
+          <CloudOff size={16} aria-hidden className="mt-0.5 shrink-0" />
+          <span><span className="font-semibold">Sem internet: o check-in fica guardado neste aparelho.</span>{" "}
+            O hóspede entra no quarto da reserva. Quando a ligação voltar, o BOSS regista-o com a hora de agora. Mudar de quarto, a caução e a conta precisam de internet.</span>
+        </p>
+      )}
       <div>
         <label className="field-label" htmlFor="ci-quarto">Quarto</label>
-        <select id="ci-quarto" className="field" value={quarto} onChange={(e) => setQuarto(e.target.value)} required>
+        <select id="ci-quarto" className="field" value={quarto} onChange={(e) => setQuarto(e.target.value)} required disabled={semRede}>
           <option value="">Escolher…</option>
           {c.quarto_id && <option value={c.quarto_id}>Quarto {c.quarto} (o da reserva)</option>}
           {livres.filter((q) => q.id !== c.quarto_id).map((q) => <option key={q.id} value={q.id}>Quarto {q.nome} · {q.tipo}</option>)}
@@ -150,7 +168,7 @@ function FolhaCheckin({ c, disp, onFeito }: { c: Conta; disp: Disponibilidade[] 
         </div>
       )}
       <Erro texto={a.erro} />
-      <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado}>{a.ocupado ? "A registar…" : "Fazer o check-in"}</button>
+      <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado}>{a.ocupado ? "A registar…" : semRede ? "Guardar o check-in" : "Fazer o check-in"}</button>
     </form>
   );
 }
@@ -226,8 +244,11 @@ function FolhaCheckout({ c, onFeito }: { c: Conta; onFeito: (c: Conta) => void }
 }
 
 function Reserva({ eu, id }: { eu: Eu; id: string }) {
-  const { dados: c, erro, recarregar, setDados } = useCarga(() => api.conta(id), [id]);
+  const { dados: c, erro, recarregar, copiaEm, setDados } = useCarga(() => api.conta(id), [id], CHAVES.conta(id));
   const disp = useQuartosLivres(c);
+  const ligado = useLigacao();
+  const fila = useFila();
+  const [checkinGuardado, setCheckinGuardado] = useState(false);
   const [folha, setFolha] = useState<null | "caucao" | "checkin" | "extra" | "checkout" | "cancelar" | "recusar" | "saida" | "quarto">(null);
   const [motivo, setMotivo] = useState("");
   const [comCaucao, setComCaucao] = useState(false);
@@ -238,6 +259,8 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
   if (!c) return <Carregar />;
   const hoje = hojeEmLuanda();
   const feito = (r: Conta | null) => { if (r) { setDados(r); setFolha(null); } };
+  const semRede = !ligado || copiaEm !== null;
+  const checkinPorEnviar = checkinsPorEnviar(fila).some((x) => x.args.reserva === c.id);
   const actualizar = async () => { await recarregar(); setFolha(null); };
   const livres = quartosLivres(disp);
   const resultado = c.resultado;
@@ -245,13 +268,23 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
   return (
     <div className="mx-auto max-w-2xl space-y-5">
       <Link href="/reservas" className="inline-flex items-center gap-1 text-sm font-semibold text-muted"><ArrowLeft size={15} aria-hidden />Reservas</Link>
+      {copiaEm && <AvisoCopia em={copiaEm} />}
+      {semRede && <p className="text-sm text-muted">{c.estado === "confirmada" && c.quarto_id ? "Sem internet faz-se o check-in no quarto da reserva. Check-out, caução e a conta precisam de internet." : c.estado === "em_casa" ? "Check-out, caução e a conta precisam de internet." : "Check-in, check-out, caução e a conta precisam de internet."}</p>}
+      {checkinGuardado && (
+        <p className="rounded-xl bg-success-soft px-4 py-3 text-sm font-medium text-success" role="status">
+          Check-in de {c.hospede.nome} guardado neste aparelho. Segue para o BOSS quando a internet voltar; se a reserva tiver mudado entretanto, aparece um aviso em Hoje.
+        </p>
+      )}
       <div className="card space-y-3 p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h1 className="h-title truncate">{c.hospede.nome}</h1>
             <p className="text-sm text-muted">Reserva n.º {c.numero} · {ORIGEM[c.origem]}</p>
           </div>
-          <EstadoReservaPill estado={c.estado} />
+          <span className="flex flex-col items-end gap-1">
+            <EstadoReservaPill estado={c.estado} />
+            {checkinPorEnviar && <span className="pill bg-divider text-muted"><CloudOff size={12} aria-hidden />Check-in por enviar</span>}
+          </span>
         </div>
         <div className="divide-y divide-line">
           <Linha nome="Entrada" valor={`${data(c.entrada, true)} · ${eu.hotel?.hora_entrada ?? ""}`} />
@@ -293,7 +326,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
 
       {c.estado === "confirmada" && (
         <div className="space-y-2">
-          {c.entrada <= hoje && <button type="button" className="btn btn-primary w-full" onClick={() => setFolha("checkin")}>Fazer o check-in</button>}
+          {c.entrada <= hoje && (!semRede || c.quarto_id) && <button type="button" className="btn btn-primary w-full" onClick={() => setFolha("checkin")}>Fazer o check-in</button>}
           <div className="grid grid-cols-2 gap-2">
             <button type="button" className="btn btn-ghost" onClick={() => { setNovoQuarto(c.quarto_id ?? ""); setFolha("quarto"); }}>{c.quarto ? "Mudar o quarto" : "Escolher o quarto"}</button>
             <button type="button" className="btn btn-ghost" onClick={() => setFolha("caucao")}>Receber caução</button>
@@ -358,7 +391,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
       )}
 
       <Folha aberta={folha === "caucao"} titulo="Receber caução" onFechar={() => setFolha(null)}><FolhaCaucao c={c} onFeito={feito} /></Folha>
-      <Folha aberta={folha === "checkin"} titulo="Check-in" onFechar={() => setFolha(null)}><FolhaCheckin c={c} disp={disp} onFeito={feito} /></Folha>
+      <Folha aberta={folha === "checkin"} titulo="Check-in" onFechar={() => setFolha(null)}><FolhaCheckin c={c} disp={disp} semRede={semRede} onFeito={(r, guardado) => { feito(r); setCheckinGuardado(!!guardado); }} /></Folha>
       <Folha aberta={folha === "extra"} titulo="Lançar na conta" onFechar={() => setFolha(null)}><FolhaExtra c={c} onFeito={feito} /></Folha>
       <Folha aberta={folha === "checkout"} titulo="Check-out" onFechar={() => setFolha(null)}><FolhaCheckout c={c} onFeito={feito} /></Folha>
       <Folha aberta={folha === "quarto"} titulo={c.estado === "em_casa" ? "Mudar de quarto" : "Quarto da reserva"} onFechar={() => setFolha(null)}>

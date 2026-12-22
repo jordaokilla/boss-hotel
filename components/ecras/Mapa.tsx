@@ -4,10 +4,11 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { api } from "@/lib/api";
+import { CHAVES } from "@/lib/semRede";
 import { diaSemana, hojeEmLuanda, noites, somaDias } from "@/lib/formato";
 import type { Mapa as DadosMapa } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
-import { ErroDeCarga, LimpezaPill, useCarga } from "@/components/comum";
+import { AvisoCopia, ErroDeCarga, LimpezaPill, useCarga } from "@/components/comum";
 
 const DIAS = 14;
 
@@ -54,7 +55,7 @@ function Linha({ dias, reservas, tipoDoQuarto, vazio }: { dias: string[]; reserv
 function Mapa() {
   const router = useRouter();
   const [de, setDe] = useState(hojeEmLuanda());
-  const { dados: m, erro, recarregar } = useCarga(() => api.mapa(de, DIAS), [de]);
+  const { dados: m, erro, recarregar, copiaEm } = useCarga(() => api.mapa(de, DIAS), [de], CHAVES.mapa(de, DIAS));
   if (erro && !m) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
   if (!m) return <Carregar />;
   const dias = Array.from({ length: DIAS }, (_, k) => somaDias(m.de, k));
@@ -68,6 +69,7 @@ function Mapa() {
 
   return (
     <div className="space-y-4">
+      <AvisoCopia em={copiaEm} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="h-title">Mapa de quartos</h1>
         <div className="flex items-center gap-1">

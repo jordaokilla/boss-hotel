@@ -89,7 +89,7 @@ export function Entrar() {
         }}
       >
         <div className="flex items-center gap-3">
-          <Image src="/boss.png" alt="BOSS" width={96} height={96} className="h-11 w-11 rounded-xl" priority />
+          <Image src="/boss.png" alt="BOSS" width={96} height={96} className="h-11 w-11 rounded-xl" priority unoptimized />
           <div>
             <h1 className="h-title leading-tight">BOSS Hotel</h1>
             <p className="text-sm text-muted">Entre com a sua conta do BOSS.</p>

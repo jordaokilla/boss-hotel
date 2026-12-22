@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { api } from "@/lib/api";
+import { CHAVES, verificarQuarto } from "@/lib/semRede";
 import { ESTADO_ITEM, plural } from "@/lib/formato";
 import type { EstadoItem, QuartoLimpeza } from "@/lib/tipos";
 import { Erro, ErroDeCarga, useAccao, useCarga } from "@/components/comum";
@@ -21,8 +22,8 @@ const COR_ESCOLHIDA: Record<EstadoItem, string> = {
  * A verificação do quarto antes de ficar limpo: cada item ligado responde-se com «OK», «Falta» ou «Avariado»
  * (todos começam por responder). Com problemas, o quarto fica limpo na mesma, marcado «com problemas».
  */
-export function VerificarQuarto({ quarto, onFeito }: { quarto: QuartoLimpeza; onFeito: (r: { problemas: number; quartos: QuartoLimpeza[] }) => void }) {
-  const itens = useCarga(() => api.verificacaoItens(), []);
+export function VerificarQuarto({ quarto, onFeito }: { quarto: QuartoLimpeza; onFeito: (r: { problemas: number; quartos: QuartoLimpeza[] | null; guardada: boolean; aviso: string | null }) => void }) {
+  const itens = useCarga(() => api.verificacaoItens(), [], CHAVES.itens);
   const [estado, setEstado] = useState<Record<string, EstadoItem>>({});
   const [notas, setNotas] = useState<Record<string, string>>({});
   const [nota, setNota] = useState("");
@@ -36,14 +37,21 @@ export function VerificarQuarto({ quarto, onFeito }: { quarto: QuartoLimpeza; on
 
   const tudoOk = () => setEstado((e) => Object.fromEntries(lista.map((i) => [i.id, e[i.id] ?? "ok"])));
   const confirmar = async () => {
-    const r = await a.fazer(() => api.limpezaVerificar(
-      quarto.id,
+    const r = await a.fazer(() => verificarQuarto(
+      quarto,
       lista.map((i) => ({ item: i.id, estado: estado[i.id], nota: estado[i.id] !== "ok" ? (notas[i.id]?.trim() || null) : null })),
       nota.trim() || null,
     ));
-    if (r) onFeito(r);
-    // A lista mudou entretanto (o gerente acrescentou ou desligou um item): volta a lê-la.
-    else itens.recarregar();
+    if (!r) return;
+    // Sem internet: fica guardada no aparelho e segue depois.
+    if (!r.resposta) return onFeito({ problemas: r.problemas, quartos: null, guardada: true, aviso: null });
+    if (r.resposta.estado === "recusado") {
+      a.setErro(r.resposta.mensagem ?? "Não foi possível guardar a verificação.");
+      // A lista mudou entretanto (o gerente acrescentou ou desligou um item): volta a lê-la.
+      itens.recarregar();
+      return;
+    }
+    onFeito({ problemas: r.problemas, quartos: r.quartos, guardada: false, aviso: r.resposta.estado === "aviso" ? r.resposta.mensagem ?? null : null });
   };
 
   return (

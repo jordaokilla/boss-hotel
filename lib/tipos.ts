@@ -225,6 +225,8 @@ export interface QuartoLimpeza {
   /** Problemas por resolver da última verificação (só o item e o estado). */
   problemas?: { item: string; estado: Exclude<EstadoItem, "ok"> }[];
   verificado_em?: string | null;
+  /** Só no aparelho: mudou aqui sem internet e ainda não chegou ao BOSS. */
+  por_enviar?: boolean;
 }
 
 /** Resposta a um item da verificação do quarto. */
@@ -350,3 +352,48 @@ export interface DisponibilidadePublica {
 }
 
 export interface PedidoFeito { numero: number; hotel: string; tipo: string; entrada: string; saida: string; noites: number; total: number; estado: "pendente" }
+
+// --- sem internet
+
+/** Resposta da base a uma acção feita sem internet (hotel.*_sem_rede). */
+export interface RespostaSemRede {
+  envio: string;
+  accao: "limpeza_marcar" | "limpeza_verificar" | "reserva" | "checkin";
+  /** feito; ultrapassado (o quarto mudou depois); quarto_mudado (outro quarto); sem_lugar; recusado. */
+  estado: "feito" | "ultrapassado" | "quarto_mudado" | "sem_lugar" | "recusado";
+  mensagem: string | null;
+  feita_em: string;
+  recebido_em: string;
+  quarto_id: string | null;
+  reserva_id: string | null;
+  /** true quando o envio já tinha chegado antes (a resposta é a do primeiro). */
+  repetido: boolean;
+}
+
+/** A cópia para reservar sem internet (hotel.copia_reservas). */
+export interface CopiaReservas {
+  hoje: string;
+  ate: string;
+  gerado_em: string;
+  /** O aparelho que pode reservar sem internet; nulo = nenhum escolhido. `este`: é este aparelho. */
+  aparelho: { nome: string; este: boolean; definido_em: string } | null;
+  /** usa_quartos_de: o tipo cujos quartos este vende (quartos partilhados); limite_noite: só nesses tipos. */
+  tipos: { tipo_id: string; nome: string; capacidade: number; ordem: number; preco_noite: number; usa_quartos_de?: string | null; limite_noite?: number | null }[];
+  quartos: { id: string; nome: string; piso: string | null; tipo_id: string }[];
+  /** tipo_id: o grupo de quartos que a reserva gasta; tipo_reservado: o tipo vendido. */
+  reservas: { id: string; quarto_id: string | null; tipo_id: string; tipo_reservado?: string; entrada: string; saida: string }[];
+}
+
+/** O que chegou de um aparelho sem internet e precisa de atenção (hotel.envios_avisos). */
+export interface AvisoSemRede {
+  envio: string;
+  accao: RespostaSemRede["accao"];
+  estado: "quarto_mudado" | "sem_lugar" | "recusado";
+  mensagem: string | null;
+  feita_em: string;
+  recebido_em: string;
+  reserva_id: string | null;
+  por: string | null;
+  hospede: string | null;
+  telefone: string | null;
+}

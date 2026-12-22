@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight } from "lucide-react";
 import { api } from "@/lib/api";
+import { CHAVES } from "@/lib/semRede";
 import { ESTADO_ITEM, data, diaSemana, hojeEmLuanda, hora, plural, somaDias } from "@/lib/formato";
 import type { Eu, ProblemaAberto, ProblemasAbertos, Verificacao } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
@@ -160,7 +161,7 @@ function DoDia({ versao }: { versao: number }) {
 }
 
 function Verificacoes({ eu }: { eu: Eu }) {
-  const problemas = useCarga(() => api.problemasAbertos(), []);
+  const problemas = useCarga(() => api.problemasAbertos(), [], CHAVES.problemas);
   return (
     <div className="space-y-6">
       <div>

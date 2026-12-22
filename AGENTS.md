@@ -62,3 +62,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   de produção apontam para a base do BOSS; sem elas, e nas pré-visualizações, a aplicação liga-se à base de testes.
 - A base do BOSS recebe as migrações `*_hotel*.sql` do repositório `appbossao` pela mesma ordem dos ficheiros. O módulo
   já era conhecido do ecrã do BOSS (Configurações › Módulos), por isso a base pôde publicá-lo directamente.
+
+## Sem internet
+
+- A peça comum está em `lib/sem-rede/` (ver o README dessa pasta) e a ligação ao Hotel em `lib/semRede.ts`.
+- Sem internet funcionam: Hoje, Mapa, Reservas, Reserva e Verificações a partir de cópias guardadas no aparelho; a limpeza, a verificação dos quartos e o check-in de reservas confirmadas com quarto atribuído ficam numa fila (as fichas das chegadas do dia copiam-se sozinhas); reservas provisórias só no aparelho que o gerente escolhe (Gestão › Sem internet).
+- Ao voltar a ligação, a fila segue para as funções `*_sem_rede`, que recusam repetidos pelo número do envio. Os choques aparecem na faixa e em Hoje («Feito sem internet»).
+- A prova no navegador está em `base-de-testes/sem-rede/provas_navegador.mjs` e não toca em nenhuma base.
