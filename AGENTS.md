@@ -19,6 +19,13 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Facturação: a caução é uma Factura de Adiantamento; o check-out emite Factura-Recibo (sem caução) ou Factura + Nota de
   Crédito sobre a caução + Recibo, tudo na base, pelo caminho de facturação do BOSS. Os documentos ficam na Facturação
   do BOSS.
+- Impressão (`lib/imprimir.ts`, `components/ImprimirDocumento.tsx`): depois do check-out a reserva mostra «Imprimir a
+  factura» e cada documento da estadia tem o botão de imprimir. O papel escolhe-se na hora (A4, o normal no hotel, ou
+  talão de 80/58 mm) e fica guardado no aparelho. O A4 é o PDF da Facturação do BOSS (função `generate-invoice-pdf`,
+  que confere a empresa e o estabelecimento); o talão é o `buildReceiptHtml` do BOSS (cópias em `lib/boss/`) com os
+  dados do guiché `hotel.talao` (migração `20270503090000_hotel_talao.sql`: só gerente e recepção, só documentos do
+  hotel). Os caminhos de impressão seguem `src/lib/printInvoice.ts` do BOSS (moldura no computador, na própria página
+  no Android, PDF pela partilha no iPhone e nas aplicações instaladas).
 - Reserva online: `/reservar/<código>` (sem login) e o mesmo formulário dentro do website do hotel com
   `/incorporar.js`. O Progressier nunca aparece nessas páginas.
 - Tipos que usam os quartos de outro (`hotel.tipos.usa_quartos_de`, migração `20270428090000_hotel_quartos_partilhados.sql`):
