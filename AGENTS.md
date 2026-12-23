@@ -26,6 +26,12 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   dados do guiché `hotel.talao` (migração `20270504090000_hotel_talao.sql`: só gerente e recepção, só documentos do
   hotel). Os caminhos de impressão seguem `src/lib/printInvoice.ts` do BOSS (moldura no computador, na própria página
   no Android, PDF pela partilha no iPhone e nas aplicações instaladas).
+- Alterar, repor e fechar o dia (migração `20270530090000_hotel_alterar_repor_fecho.sql`): uma reserva confirmada ou um
+  pedido altera-se na própria reserva («Alterar a reserva»: datas, pessoas, tipo, quarto e nota, por `reserva_guardar`;
+  `disponibilidade` recebe `p_excepto` para os lugares dela contarem como livres; o preço da noite só muda se mudar o tipo).
+  O fecho do dia só passa a «não compareceu» as chegadas de dias anteriores; as de hoje ficam («Ainda por chegar hoje»),
+  porque o hóspede pode chegar à noite. Uma reserva cancelada ou «não compareceu» volta a confirmada com
+  `hotel.reserva_repor` («Repor a reserva»), se houver lugar. Provas em `base-de-testes/auditoria/`.
 - Reserva online: `/reservar/<código>` (sem login) e o mesmo formulário dentro do website do hotel com
   `/incorporar.js`. O Progressier nunca aparece nessas páginas.
 - Tipos que usam os quartos de outro (`hotel.tipos.usa_quartos_de`, migração `20270428090000_hotel_quartos_partilhados.sql`):

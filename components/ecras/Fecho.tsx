@@ -25,16 +25,36 @@ function Fecho({ eu }: { eu: Eu }) {
           <div key={k} className="flex justify-between py-2.5 text-[15px]"><span className="text-muted">{FORMA[k]}</span><span className="tabular-nums">{kz(f.dinheiro[k])}</span></div>
         ))}
         <div className="flex justify-between py-2.5 font-display text-lg font-bold"><span>Recebido</span><span className="tabular-nums">{kz(total)}</span></div>
-        {f.dinheiro.devolvido > 0 && <div className="flex justify-between py-2.5 text-[15px]"><span className="text-muted">Cauções devolvidas</span><span className="tabular-nums">− {kz(f.dinheiro.devolvido)}</span></div>}
+        {f.dinheiro.devolvido > 0 && (
+          <>
+            <div className="flex justify-between py-2.5 text-[15px]"><span className="text-muted">Cauções devolvidas</span><span className="whitespace-nowrap tabular-nums">− {kz(f.dinheiro.devolvido)}</span></div>
+            <div className="flex justify-between py-2.5 text-[15px] font-semibold"><span>Numerário que fica na caixa</span><span className="tabular-nums">{kz(f.dinheiro.numerario - f.dinheiro.devolvido)}</span></div>
+          </>
+        )}
         {f.dinheiro.a_credito > 0 && <div className="flex justify-between py-2.5 text-[15px]"><span className="text-muted">Facturado a crédito</span><span className="tabular-nums">{kz(f.dinheiro.a_credito)}</span></div>}
       </div>
       <p className="text-sm text-muted">Chegaram {f.chegaram} · saíram {f.sairam} · em casa {f.em_casa}</p>
 
+      {(f.por_chegar?.length ?? 0) > 0 && (
+        <section className="space-y-2">
+          <h2 className="font-display text-lg font-bold">Ainda por chegar hoje</h2>
+          <p className="text-sm text-muted">Fechar o dia não lhes tira a reserva: o hóspede pode chegar ainda esta noite. Se não chegar, passa a «não compareceu» no fecho de amanhã.</p>
+          <ul className="card divide-y divide-line px-4">
+            {f.por_chegar!.map((r) => (
+              <li key={r.id} className="flex justify-between gap-3 py-3 text-[15px]">
+                <Link href={`/reserva?r=${r.id}`} className="font-semibold underline">{r.hospede}</Link>
+                <span className="text-muted">n.º {r.numero}{r.caucao > 0 ? ` · caução ${kz(r.caucao)}` : ""}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="space-y-2">
         <h2 className="font-display text-lg font-bold">Não chegaram</h2>
-        {f.nao_compareceram.length === 0 ? <p className="text-sm text-muted">Todas as reservas de hoje chegaram.</p> : (
+        {f.nao_compareceram.length === 0 ? <p className="text-sm text-muted">Não há reservas de dias anteriores por chegar.</p> : (
           <>
-            <p className="text-sm text-muted">Ao fechar o dia, estas reservas passam a «não compareceu» e os quartos ficam livres. A caução, se houver, fica como está.</p>
+            <p className="text-sm text-muted">Reservas de dias anteriores sem check-in. Ao fechar o dia passam a «não compareceu» e os quartos ficam livres. A caução, se houver, fica como está. Se o hóspede aparecer depois, abra a reserva e carregue em «Repor a reserva».</p>
             <ul className="card divide-y divide-line px-4">
               {f.nao_compareceram.map((r) => (
                 <li key={r.id} className="flex justify-between gap-3 py-3 text-[15px]">
