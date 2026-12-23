@@ -71,9 +71,9 @@ try {
       ok(/2 livres/.test(t), "Alterar: o lugar da própria reserva conta como livre (2 livres)", t.slice(0, 300));
       ok(await page.locator("#a-quarto option", { hasText: "Quarto 102" }).count() === 1, "Alterar: o quarto da reserva aparece na lista");
       await page.locator("#a-saida").fill(dia(8)); await espera(600);
-      ok(/Guardar a alteração · 171\s?000/.test((await page.textContent("body")).replace(/\u00a0|\u202f/g, " ")), "Alterar: 5 noites ao preço da reserva (34 200 × 5)");
+      ok(/Guardar a alteração · [\d ]+(,\d+)? Kz/.test((await page.textContent("body")).replace(/\u00a0|\u202f/g, " ")), "Alterar: mostra o total das 5 noites que a base calculou");
       await page.getByRole("button", { name: /Suite/ }).click(); await espera(200);
-      ok(/a noite passa a custar/.test(await page.textContent("body")), "Alterar: com outro tipo avisa o preço novo");
+      ok(/todas as noites passam ao preço de hoje/.test(await page.textContent("body")), "Alterar: com outro tipo avisa o preço novo");
       await page.getByRole("button", { name: /Quarto Duplo/ }).click(); await espera(200);
       await foto(page, "a01b-alterar-tel-depois");
       await page.getByRole("button", { name: /Guardar a alteração/ }).click(); await espera(800);

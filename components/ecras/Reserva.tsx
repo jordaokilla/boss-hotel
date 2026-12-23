@@ -12,6 +12,7 @@ import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
 import { ImprimirDocumento } from "@/components/ImprimirDocumento";
 import { AvisoCopia, Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
+import { CampoPrecoCombinado, ResumoPrecos, lerKz } from "@/components/Precos";
 
 const FORMAS = (Object.keys(FORMA) as Forma[]).map((f) => ({ v: f, nome: FORMA[f] }));
 
@@ -259,6 +260,7 @@ function FolhaAlterar({ c, onFeito }: { c: Conta; onFeito: () => void }) {
   const [tipo, setTipo] = useState<string>(c.tipo_id);
   const [quarto, setQuarto] = useState<string | null>(c.quarto_id);
   const [nota, setNota] = useState(c.nota ?? "");
+  const [combinado, setCombinado] = useState(c.preco_combinado ? String(c.preco_combinado) : "");
   const [disp, setDisp] = useState<Disponibilidade[] | null>(null);
   const [erroDisp, setErroDisp] = useState<string | null>(null);
   const a = useAccao();
@@ -274,8 +276,12 @@ function FolhaAlterar({ c, onFeito }: { c: Conta; onFeito: () => void }) {
   const pessoas = (Number(adultos) || 0) + (Number(criancas) || 0);
   const escolhido = disp?.find((d) => d.tipo_id === tipo) ?? null;
   const n = datasOk ? noites(entrada, saida) : 0;
-  // O preço da noite fica o da reserva enquanto o tipo não muda; com outro tipo, é o preço de hoje desse tipo.
-  const precoNoite = tipo === c.tipo_id ? c.preco_noite : escolhido?.preco_noite ?? 0;
+  // A base dá o total de cada tipo como a reserva o teria: as noites que já tinha mantêm o preço, as novas levam o de
+  // hoje (com as épocas) e, com outro tipo, todas levam o de hoje desse tipo. O preço combinado vale para todas.
+  const precoCombinado = lerKz(combinado);
+  const combinadoInvalido = combinado.trim() !== "" && precoCombinado === null;
+  const totalDe = (d: Disponibilidade) => (precoCombinado !== null ? precoCombinado * n : d.total);
+  const total = escolhido ? totalDe(escolhido) : 0;
   const confirmada = c.estado === "confirmada";
   return (
     <form className="space-y-4" onSubmit={async (e) => {
@@ -283,6 +289,7 @@ function FolhaAlterar({ c, onFeito }: { c: Conta; onFeito: () => void }) {
       const r = await a.fazer(() => api.reservaGuardar({
         reserva: c.id, hospede_id: c.hospede.id, tipo_id: tipo, quarto_id: quarto, entrada, saida,
         adultos: Number(adultos) || 1, criancas: Number(criancas) || 0, nota: nota.trim() || null, origem: c.origem,
+        preco_combinado: precoCombinado,
       }));
       if (r) onFeito();
     }}>
@@ -313,7 +320,8 @@ function FolhaAlterar({ c, onFeito }: { c: Conta; onFeito: () => void }) {
           const cabe = pessoas <= d.capacidade;
           // Um pedido online ainda não ocupa lugar: só se confere ao confirmar.
           const pode = cabe && (d.livres > 0 || !confirmada);
-          const preco = d.tipo_id === c.tipo_id ? c.preco_noite : d.preco_noite;
+          const variosPrecos = precoCombinado === null && (d.precos?.length ?? 0) > 1;
+          const preco = precoCombinado ?? d.preco_noite;
           return (
             <button key={d.tipo_id} type="button" disabled={!pode} aria-pressed={tipo === d.tipo_id}
               onClick={() => { setTipo(d.tipo_id); if (!d.quartos_livres.some((q) => q.id === quarto)) setQuarto(null); }}
@@ -321,10 +329,11 @@ function FolhaAlterar({ c, onFeito }: { c: Conta; onFeito: () => void }) {
               <span>
                 <span className="block font-semibold">{d.nome}{d.tipo_id === c.tipo_id ? " · o da reserva" : ""}</span>
                 <span className="block text-sm text-muted">
-                  {!cabe ? `Leva até ${d.capacidade} pessoas` : d.livres > 0 ? `${plural(d.livres, "livre", "livres")} · ${kz(preco)} a noite` : "Cheio nessas noites"}
+                  {!cabe ? `Leva até ${d.capacidade} pessoas` : d.livres > 0 ? `${plural(d.livres, "livre", "livres")} · ${variosPrecos ? "preço por época" : `${kz(preco)} a noite`}` : "Cheio nessas noites"}
                 </span>
+                {pode && variosPrecos && d.precos && <ResumoPrecos precos={d.precos} />}
               </span>
-              {pode && <span className="font-display font-bold tabular-nums">{kz(preco * n)}</span>}
+              {pode && <span className="shrink-0 whitespace-nowrap font-display font-bold tabular-nums">{kz(totalDe(d))}</span>}
             </button>
           );
         })}
@@ -344,11 +353,13 @@ function FolhaAlterar({ c, onFeito }: { c: Conta; onFeito: () => void }) {
         <label className="field-label" htmlFor="a-nota">Nota</label>
         <textarea id="a-nota" className="field" rows={2} maxLength={600} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Chega tarde, cama extra, aniversário…" />
       </div>
-      {tipo !== c.tipo_id && <p className="hint">Com outro tipo de quarto, a noite passa a custar {kz(precoNoite)} (o preço de hoje desse tipo).</p>}
+      <CampoPrecoCombinado id="a-combinado" valor={combinado} onMudar={setCombinado} tabela={escolhido && precoCombinado === null ? escolhido.preco_noite : null} />
+      {precoCombinado === null && tipo !== c.tipo_id && <p className="hint">Com outro tipo de quarto, todas as noites passam ao preço de hoje desse tipo.</p>}
+      {precoCombinado === null && tipo === c.tipo_id && <p className="hint">As noites que já estavam na reserva mantêm o preço; as noites novas levam o preço de hoje.</p>}
       {c.caucao > 0 && <p className="hint">A caução de {kz(c.caucao)} fica na reserva e abate-se no check-out.</p>}
       <Erro texto={a.erro} />
-      <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado || !datasOk || !tipo || pessoas < 1}>
-        {a.ocupado ? "A guardar…" : datasOk ? `Guardar a alteração · ${kz(precoNoite * n)}` : "Guardar a alteração"}
+      <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado || !datasOk || !tipo || pessoas < 1 || combinadoInvalido}>
+        {a.ocupado ? "A guardar…" : datasOk && escolhido ? `Guardar a alteração · ${kz(total)}` : "Guardar a alteração"}
       </button>
     </form>
   );
@@ -405,7 +416,13 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
           <Linha nome="Saída" valor={`${data(c.saida, true)} · ${eu.hotel?.hora_saida ?? ""}`} />
           <Linha nome="Quarto" valor={c.quarto ? `${c.quarto} · ${c.tipo}` : `${c.tipo} · por escolher`} />
           <Linha nome="Pessoas" valor={`${plural(c.adultos, "adulto", "adultos")}${c.criancas ? ` e ${plural(c.criancas, "criança", "crianças")}` : ""}`} />
-          <Linha nome="Preço" valor={`${kz(c.preco_noite)} × ${c.noites} = ${kz(c.total)}`} />
+          {(c.precos?.length ?? 0) > 1 ? (
+            <div className="py-2">
+              <Linha nome="Preço" valor={kz(c.total)} />
+              <ResumoPrecos precos={c.precos!} comDatas />
+            </div>
+          ) : <Linha nome="Preço" valor={`${kz(c.preco_noite)} × ${c.noites} = ${kz(c.total)}`} />}
+          {c.preco_combinado != null && <p className="py-2 text-sm text-muted">Preço combinado{c.preco_combinado_por ? ` por ${c.preco_combinado_por}` : ""}{c.preco_combinado_em ? ` a ${data(c.preco_combinado_em.slice(0, 10))}` : ""}.</p>}
           {c.caucao > 0 && <Linha nome="Caução por usar" valor={kz(c.caucao)} />}
         </div>
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">

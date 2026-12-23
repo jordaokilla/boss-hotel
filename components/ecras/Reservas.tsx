@@ -12,6 +12,7 @@ import type { Disponibilidade, Hospede, Origem, Reserva } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
 import { AvisoCopia, Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
+import { CampoPrecoCombinado, ResumoPrecos, lerKz } from "@/components/Precos";
 
 export function LinhaReserva({ r }: { r: Reserva }) {
   return (
@@ -73,6 +74,7 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
   const [email, setEmail] = useState("");
   const [origem, setOrigem] = useState<Origem>("balcao");
   const [nota, setNota] = useState("");
+  const [combinado, setCombinado] = useState("");
   const { ocupado, erro, fazer } = useAccao();
 
   const datasOk = entrada && saida && saida > entrada;
@@ -99,6 +101,10 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
 
   const escolhido = dispVista?.find((d) => d.tipo_id === tipo) ?? null;
   const pessoas = (Number(adultos) || 0) + (Number(criancas) || 0);
+  // O preço combinado vale para todas as noites; sem ele, o total é o da tabela (com as épocas).
+  const precoCombinado = semRede ? null : lerKz(combinado);
+  const combinadoInvalido = !semRede && combinado.trim() !== "" && precoCombinado === null;
+  const total = escolhido ? (precoCombinado !== null ? precoCombinado * escolhido.noites : escolhido.total) : 0;
 
   if (semRede && !podeSemRede) {
     return (
@@ -124,11 +130,12 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
         const p = {
           tipo_id: tipo, quarto_id: quarto, entrada, saida, adultos: Number(adultos) || 1, criancas: Number(criancas) || 0,
           hospede_id: hospede?.id ?? null, nome, telefone, email, origem, nota: nota || null,
+          ...(precoCombinado !== null ? { preco_combinado: precoCombinado } : {}),
         };
         if (semRede) {
           // Provisória: fica neste aparelho e o BOSS confirma-a quando a ligação voltar.
           const r = await fazer(() => reservarSemRede({ p, resumo: {
-            hospede: hospede?.nome ?? nome.trim(), tipo: escolhido?.nome ?? "", total: escolhido?.total ?? 0,
+            hospede: hospede?.nome ?? nome.trim(), tipo: escolhido?.nome ?? "", total,
             quarto: escolhido?.quartos_livres.find((q) => q.id === quarto)?.nome ?? null,
           } }));
           if (!r) return;
@@ -189,10 +196,11 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
               <span>
                 <span className="block font-semibold">{d.nome}</span>
                 <span className="block text-sm text-muted">
-                  {!cabe ? `Leva até ${d.capacidade} pessoas` : d.livres > 0 ? `${plural(d.livres, "livre", "livres")} · ${kz(d.preco_noite)} a noite` : "Cheio nessas noites"}
+                  {!cabe ? `Leva até ${d.capacidade} pessoas` : d.livres > 0 ? `${plural(d.livres, "livre", "livres")} · ${(d.precos?.length ?? 0) > 1 ? "preço por época" : `${kz(d.preco_noite)} a noite`}` : "Cheio nessas noites"}
                 </span>
+                {pode && d.precos && d.precos.length > 1 && <ResumoPrecos precos={d.precos} />}
               </span>
-              {pode && <span className="font-display font-bold tabular-nums">{kz(d.total)}</span>}
+              {pode && <span className="shrink-0 whitespace-nowrap font-display font-bold tabular-nums">{kz(d.tipo_id === tipo && precoCombinado !== null ? total : d.total)}</span>}
             </button>
           );
         })}
@@ -207,6 +215,8 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
           </select>
         </div>
       )}
+
+      {escolhido && !semRede && <CampoPrecoCombinado id="n-combinado" valor={combinado} onMudar={setCombinado} tabela={escolhido.preco_noite} />}
 
       <fieldset className="space-y-2">
         <legend className="field-label">Hóspede</legend>
@@ -256,8 +266,8 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
         <textarea id="n-nota" className="field" rows={2} maxLength={600} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Chega tarde, cama extra, aniversário…" />
       </div>
       <Erro texto={erro} />
-      <button type="submit" className="btn btn-primary w-full" disabled={ocupado || !tipo || !datasOk || (!hospede && !nome.trim()) || (semRede && !telefone.trim() && !email.trim())}>
-        {ocupado ? "A reservar…" : semRede ? (escolhido ? `Guardar reserva provisória · ${kz(escolhido.total)}` : "Guardar reserva provisória") : escolhido ? `Reservar · ${kz(escolhido.total)}` : "Reservar"}
+      <button type="submit" className="btn btn-primary w-full" disabled={ocupado || !tipo || !datasOk || combinadoInvalido || (!hospede && !nome.trim()) || (semRede && !telefone.trim() && !email.trim())}>
+        {ocupado ? "A reservar…" : semRede ? (escolhido ? `Guardar reserva provisória · ${kz(total)}` : "Guardar reserva provisória") : escolhido ? `Reservar · ${kz(total)}` : "Reservar"}
       </button>
     </form>
   );
@@ -359,6 +369,9 @@ function Lista() {
  * com o router, porque o router iria buscar a página ao servidor e, sem internet, acabaria por recarregá-la inteira.
  */
 function mesmaPagina(url: string) {
+  // A folha também se fecha quando a página muda (por exemplo para a reserva acabada de fazer): nesse momento o endereço
+  // já é o da página nova e não pode voltar a ser /reservas, senão a reserva abria sem o seu número.
+  if (window.location.pathname !== new URL(url, window.location.href).pathname) return;
   window.history.replaceState(null, "", url);
 }
 

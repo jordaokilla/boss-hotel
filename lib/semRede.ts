@@ -279,9 +279,12 @@ export function disponibilidadeLocal(c: CopiaReservas, entrada: string, saida: s
       return Math.min(noGrupo, limite - naNoite.filter((r) => r.tipo_reservado === t.tipo_id && r.tipo_id === grupo).length);
     }));
     const quartosLivres = quartosTipo.filter((q) => !reservas.some((r) => r.quarto_id === q.id && r.entrada < saida && entrada < r.saida));
+    // O preço de cada noite: o da época que a cobre (com a cópia), senão o de sempre. É uma estimativa: o BOSS fixa-o ao confirmar.
+    const precoNoite = (n: string) => c.epocas?.find((e) => e.tipo_id === t.tipo_id && e.de <= n && n <= e.ate)?.preco ?? t.preco_noite;
     return {
-      tipo_id: t.tipo_id, nome: t.nome, capacidade: t.capacidade, ordem: t.ordem, preco_noite: t.preco_noite,
-      noites: noitesLista.length, total: t.preco_noite * noitesLista.length, livres: Math.max(livres, 0),
+      tipo_id: t.tipo_id, nome: t.nome, capacidade: t.capacidade, ordem: t.ordem,
+      preco_noite: noitesLista.length ? precoNoite(noitesLista[0]) : t.preco_noite,
+      noites: noitesLista.length, total: noitesLista.reduce((soma, n) => soma + precoNoite(n), 0), livres: Math.max(livres, 0),
       quartos_livres: quartosLivres.map((q) => ({ id: q.id, nome: q.nome, piso: q.piso })),
     };
   });

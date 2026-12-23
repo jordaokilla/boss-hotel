@@ -6,12 +6,13 @@ import { api } from "@/lib/api";
 import { aparelhoId } from "@/lib/semRede";
 import { enderecoPublico } from "@/lib/config";
 import { EQUIPA_NO_BOSS, ordemNaEquipa } from "@/lib/casas";
-import { PAPEL, kz } from "@/lib/formato";
+import { PAPEL, data, hojeEmLuanda, kz, plural } from "@/lib/formato";
 import { useSessao } from "@/lib/sessao";
-import type { Eu, ItemVerificacao, Papel, ProdutoBoss, Quarto, TipoQuarto } from "@/lib/tipos";
+import type { Epoca, Eu, ItemVerificacao, Papel, ProdutoBoss, Quarto, TipoQuarto } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
 import { Erro, ErroDeCarga, LimpezaPill, useAccao, useCarga } from "@/components/comum";
+import { lerKz } from "@/components/Precos";
 
 function DadosDoHotel({ eu }: { eu: Eu }) {
   const { recarregar } = useSessao();
@@ -266,6 +267,133 @@ function Quartos() {
   );
 }
 
+function FormEpoca({ epoca, tipos, onFeito }: { epoca: Epoca | null; tipos: TipoQuarto[]; onFeito: (l: Epoca[]) => void }) {
+  const hoje = hojeEmLuanda();
+  const activos = tipos.filter((t) => t.activo || epoca?.precos.some((p) => p.tipo_id === t.id));
+  const [nome, setNome] = useState(epoca?.nome ?? "");
+  const [de, setDe] = useState(epoca?.de ?? "");
+  const [ate, setAte] = useState(epoca?.ate ?? "");
+  const [precos, setPrecos] = useState<Record<string, string>>(
+    Object.fromEntries(activos.map((t) => [t.id, String(epoca?.precos.find((p) => p.tipo_id === t.id)?.preco ?? "")])));
+  const [apagar, setApagar] = useState(false);
+  const a = useAccao();
+  const invalido = activos.some((t) => (precos[t.id] ?? "").trim() !== "" && lerKz(precos[t.id]) === null);
+  const algum = activos.some((t) => lerKz(precos[t.id] ?? "") !== null);
+  return (
+    <form className="space-y-4" onSubmit={async (e) => {
+      e.preventDefault();
+      const r = await a.fazer(() => api.epocaGuardar({ id: epoca?.id ?? null, nome, de, ate,
+        precos: activos.map((t) => ({ tipo_id: t.id, preco: lerKz(precos[t.id] ?? "") })) }));
+      if (r) onFeito(r);
+    }}>
+      <div>
+        <label className="field-label" htmlFor="e-nome">Nome</label>
+        <input id="e-nome" className="field" placeholder="Época alta, Fim de ano, Época baixa…" value={nome} onChange={(e) => setNome(e.target.value)} maxLength={60} required />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className="field-label" htmlFor="e-de">Primeira noite</label>
+          <input id="e-de" type="date" className="field" min={epoca ? undefined : hoje} value={de} onChange={(e) => { setDe(e.target.value); if (!ate || ate < e.target.value) setAte(e.target.value); }} required />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="e-ate">Última noite</label>
+          <input id="e-ate" type="date" className="field" min={de || hoje} value={ate} onChange={(e) => setAte(e.target.value)} required />
+        </div>
+      </div>
+      <p className="hint">Conta a noite em que o hóspede dorme: quem sai a 1 de Fevereiro dorme a última noite a 31 de Janeiro.</p>
+      <fieldset className="space-y-2">
+        <legend className="field-label">Preço por noite, com IVA</legend>
+        {activos.length === 0 ? <p className="text-sm text-muted">Crie primeiro os tipos de quarto, no separador Quartos.</p> : activos.map((t) => (
+          <div key={t.id} className="grid grid-cols-[1fr_9.5rem] items-center gap-3">
+            <label htmlFor={`e-p-${t.id}`} className="min-w-0">
+              <span className="block truncate font-semibold">{t.nome}</span>
+              <span className="block text-xs text-muted">Sempre: {kz(t.preco_noite)}</span>
+            </label>
+            <input id={`e-p-${t.id}`} className="field tabular-nums" inputMode="decimal" placeholder="Igual" value={precos[t.id] ?? ""} onChange={(e) => setPrecos({ ...precos, [t.id]: e.target.value })} />
+          </div>
+        ))}
+        <p className="hint">{invalido ? "Escreva só o valor, por exemplo 25 000." : "Deixe vazio o tipo que mantém o preço de sempre nesta época."}</p>
+      </fieldset>
+      <p className="rounded-xl bg-divider px-3.5 py-2.5 text-sm">As reservas já feitas mantêm o preço com que foram feitas. A época vale para as reservas novas e para as noites acrescentadas depois.</p>
+      <Erro texto={a.erro} />
+      <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado || invalido || !algum || !nome.trim() || !de || !ate}>Guardar a época</button>
+      {epoca && (apagar ? (
+        <div className="space-y-2 rounded-xl border border-line p-3">
+          <p className="text-sm">Apagar «{epoca.nome}»? As reservas já feitas não mudam.</p>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className="btn btn-ghost" onClick={() => setApagar(false)}>Não</button>
+            <button type="button" className="btn btn-danger" disabled={a.ocupado} onClick={async () => { const r = await a.fazer(() => api.epocaApagar(epoca.id)); if (r) onFeito(r); }}>Apagar</button>
+          </div>
+        </div>
+      ) : <button type="button" className="btn btn-ghost w-full" onClick={() => setApagar(true)}>Apagar a época</button>)}
+    </form>
+  );
+}
+
+/** Épocas de preços: o preço por noite de cada tipo num período. Fora delas vale o preço do produto do BOSS. */
+function Precos() {
+  const epocas = useCarga(() => api.epocas(), []);
+  const tipos = useCarga(() => api.tipos(), []);
+  const [aberta, setAberta] = useState<Epoca | null | "nova">(null);
+  const [verPassadas, setVerPassadas] = useState(false);
+  if (epocas.erro && !epocas.dados) return <ErroDeCarga erro={epocas.erro} onTentar={epocas.recarregar} />;
+  if (!epocas.dados || !tipos.dados) return <Carregar />;
+  const passadas = epocas.dados.filter((e) => e.passada);
+  const vistas = epocas.dados.filter((e) => !e.passada || verPassadas);
+  return (
+    <div className="max-w-2xl space-y-4">
+      <section className="space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-lg font-bold">Épocas</h2>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={tipos.dados.length === 0} onClick={() => setAberta("nova")}><Plus size={15} aria-hidden />Época</button>
+        </div>
+        <p className="text-sm text-muted">
+          Numa época (por exemplo a época alta ou o fim de ano), cada tipo de quarto pode ter outro preço por noite. Fora das épocas
+          vale o preço de sempre, o do produto no BOSS. Uma reserva que apanha duas épocas paga cada noite ao seu preço, e a factura
+          mostra uma linha por época.
+        </p>
+        {vistas.length === 0 ? (
+          <p className="card p-4 text-sm text-muted">Ainda não há épocas. Todas as noites usam o preço de sempre de cada tipo de quarto.</p>
+        ) : (
+          <ul className="space-y-2">
+            {vistas.map((e) => (
+              <li key={e.id}>
+                <button type="button" className={`card w-full p-4 text-left hover:border-muted ${e.passada ? "opacity-60" : ""}`} onClick={() => setAberta(e)}>
+                  <span className="flex items-start justify-between gap-3">
+                    <span className="min-w-0">
+                      <span className="block font-semibold">{e.nome}</span>
+                      <span className="block text-sm text-muted">{data(e.de, true)} a {data(e.ate, true)} · {plural(e.noites, "noite", "noites")}</span>
+                    </span>
+                    {e.a_decorrer ? <span className="pill shrink-0 bg-success-soft text-success">A decorrer</span> : e.passada ? <span className="pill shrink-0 bg-divider text-muted">Passou</span> : null}
+                  </span>
+                  <span className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                    {e.precos.map((p) => <span key={p.tipo_id}>{p.tipo}: <span className="font-semibold tabular-nums">{kz(p.preco)}</span></span>)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {passadas.length > 0 && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setVerPassadas(!verPassadas)}>
+            {verPassadas ? "Esconder as que já passaram" : `Ver as que já passaram (${passadas.length})`}
+          </button>
+        )}
+      </section>
+      <section className="space-y-1">
+        <h2 className="font-display text-lg font-bold">Preço combinado</h2>
+        <p className="text-sm text-muted">
+          Para um hóspede ou uma empresa com um preço acordado, a recepção escreve o «Preço combinado por noite» ao fazer ou alterar a
+          reserva. Fica registado quem o combinou e vale para todas as noites dessa reserva.
+        </p>
+      </section>
+      <Folha aberta={aberta !== null} titulo={aberta === "nova" ? "Nova época" : "Época"} onFechar={() => setAberta(null)}>
+        {aberta !== null && <FormEpoca epoca={aberta === "nova" ? null : aberta} tipos={tipos.dados} onFeito={(l) => { epocas.setDados(l); setAberta(null); }} />}
+      </Folha>
+    </div>
+  );
+}
+
 function FormItem({ item, onFeito }: { item: ItemVerificacao | null; onFeito: (l: ItemVerificacao[]) => void }) {
   const [nome, setNome] = useState(item?.nome ?? "");
   const [activo, setActivo] = useState(item?.activo ?? true);
@@ -425,7 +553,7 @@ function SemInternet() {
   );
 }
 
-const ABAS = { hotel: "Hotel", online: "Reserva online", quartos: "Quartos", verificacao: "Verificação", equipa: "Equipa", "sem-internet": "Sem internet" } as const;
+const ABAS = { hotel: "Hotel", online: "Reserva online", quartos: "Quartos", precos: "Preços", verificacao: "Verificação", equipa: "Equipa", "sem-internet": "Sem internet" } as const;
 type Aba = keyof typeof ABAS;
 
 function Gestao({ eu }: { eu: Eu }) {
@@ -448,6 +576,7 @@ function Gestao({ eu }: { eu: Eu }) {
       )}
       {aba === "online" && <ReservaOnline eu={eu} />}
       {aba === "quartos" && <Quartos />}
+      {aba === "precos" && <Precos />}
       {aba === "verificacao" && <Verificacao />}
       {aba === "equipa" && <Equipa eu={eu} />}
       {aba === "sem-internet" && <SemInternet />}

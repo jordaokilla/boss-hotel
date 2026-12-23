@@ -2,7 +2,7 @@
 import { supabase, supabasePublico } from "./supabase";
 import { marcarLigado, marcarSemRede } from "./sem-rede/ligacao";
 import type {
-  Cliente, Conta, Disponibilidade, DisponibilidadePublica, Eu, Fecho, FechoGuardado, Forma, Hospede, HotelPublico, Mapa,
+  Cliente, Conta, Epoca, Disponibilidade, DisponibilidadePublica, Eu, Fecho, FechoGuardado, Forma, Hospede, HotelPublico, Mapa,
   ItemVerificacao, EstadoItem, RespostaSemRede, CopiaReservas, AvisoSemRede, MembroEquipa, Origem, Painel, ProblemasAbertos, VerificacoesDoDia, Papel, SaldosPorPagar, PedidoFeito, ProdutoBoss, Quarto, QuartoLimpeza, Reserva, TipoQuarto, Limpeza, DocIdent,
 } from "./tipos";
 
@@ -78,6 +78,8 @@ export interface DadosReserva {
   criancas: number;
   nota?: string | null;
   origem?: Origem;
+  /** Preço por noite (com IVA) combinado; null volta ao preço de tabela; sem o campo, fica o que a reserva tiver. */
+  preco_combinado?: number | null;
 }
 
 export interface DadosFicha {
@@ -118,6 +120,12 @@ export const api = {
   quartoGuardar: (d: { id: string | null; tipo: string; nome: string; piso?: string | null; nota?: string | null; activo: boolean }) =>
     rpc<Quarto[]>("quarto_guardar", { p_quarto: d.id, p_tipo: d.tipo, p_nome: d.nome, p_piso: d.piso ?? null, p_nota: d.nota ?? null, p_activo: d.activo }),
   quartosSerie: (tipo: string, de: number, ate: number, piso?: string | null) => rpc<Quarto[]>("quartos_criar_serie", { p_tipo: tipo, p_de: de, p_ate: ate, p_piso: piso ?? null }),
+
+  // --- épocas de preços (só o gerente muda; a recepção vê)
+  epocas: () => rpc<Epoca[]>("epocas"),
+  epocaGuardar: (p: { id?: string | null; nome: string; de: string; ate: string; precos: { tipo_id: string; preco: number | null }[] }) =>
+    rpc<Epoca[]>("epoca_guardar", { p }),
+  epocaApagar: (id: string) => rpc<Epoca[]>("epoca_apagar", { p_epoca: id }),
 
   // --- reservas
   /** Com `excepto` (a reserva que se está a alterar), os lugares dessa reserva contam como livres. */
