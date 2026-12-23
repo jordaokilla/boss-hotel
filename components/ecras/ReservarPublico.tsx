@@ -150,8 +150,8 @@ export function ReservarPublico() {
             {disp.tipos.map((t) => (
               <button key={t.id} type="button" disabled={!t.disponivel} aria-pressed={tipo === t.id} onClick={() => setTipo(t.id)}
                 className={`card flex w-full items-center justify-between gap-3 p-3.5 text-left disabled:opacity-50 ${tipo === t.id ? "border-strong ring-2 ring-strong" : ""}`}>
-                <span><span className="block font-semibold">{t.nome}</span><span className="block text-sm text-muted">{!t.cabe ? `Leva até ${t.capacidade} pessoas` : t.disponivel ? `${kz(t.preco_noite)} a noite` : "Sem quartos livres nessas datas"}</span></span>
-                {t.disponivel && <span className="shrink-0 font-display font-bold tabular-nums">{kz(t.total)}</span>}
+                <span><span className="block font-semibold">{t.nome}</span><span className="block text-sm text-muted">{!t.cabe ? `Leva até ${t.capacidade} pessoas` : t.disponivel ? (t.varios_precos ? `média de ${kz(t.preco_noite)} a noite` : `${kz(t.preco_noite)} a noite`) : "Sem quartos livres nessas datas"}</span></span>
+                {t.disponivel && <span className="shrink-0 whitespace-nowrap font-display font-bold tabular-nums">{kz(t.total)}</span>}
               </button>
             ))}
           </fieldset>

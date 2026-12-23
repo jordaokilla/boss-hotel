@@ -32,6 +32,16 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   O fecho do dia só passa a «não compareceu» as chegadas de dias anteriores; as de hoje ficam («Ainda por chegar hoje»),
   porque o hóspede pode chegar à noite. Uma reserva cancelada ou «não compareceu» volta a confirmada com
   `hotel.reserva_repor` («Repor a reserva»), se houver lugar. Provas em `base-de-testes/auditoria/`.
+- Preços (migração `20270601090000_hotel_tarifas_epoca.sql`): o preço de cada noite é, por esta ordem, o preço combinado
+  da reserva (`reservas.preco_combinado`, com IVA, escrito pela recepção ou pelo gerente; fica quem e quando), o preço
+  já fixado na reserva, o da época (`hotel.epocas` + `epoca_precos`, Gestão › Preços, só o gerente; as épocas de um hotel
+  não se cruzam) e, fora delas, o do produto do BOSS. `hotel._estadia` calcula-o noite a noite e a reserva guarda os
+  troços (`reservas.precos`, pelo gatilho `_reservas_preco`): mudar as datas só dá preço novo às noites novas, mudar o
+  tipo dá o preço de hoje a todas, o check-out antecipado corta os troços. A conta e a factura têm uma linha de
+  alojamento por troço, e o total da reserva (`_estadia_total`) é a soma dessas linhas, igual à factura. `reserva_guardar`
+  sem a chave `preco_combinado` mantém o que a reserva tiver. Provas em `base-de-testes/tarifas/`.
+- A folha «Nova reserva» muda o endereço com `history.replaceState` (`mesmaPagina`) só enquanto se está em `/reservas`:
+  ao abrir a reserva acabada de fazer, a folha fecha-se e não pode voltar a escrever `/reservas` por cima do endereço novo.
 - Reserva online: `/reservar/<código>` (sem login) e o mesmo formulário dentro do website do hotel com
   `/incorporar.js`. O Progressier nunca aparece nessas páginas.
 - Tipos que usam os quartos de outro (`hotel.tipos.usa_quartos_de`, migração `20270428090000_hotel_quartos_partilhados.sql`):

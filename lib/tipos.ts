@@ -96,8 +96,15 @@ export interface Reserva {
   noites: number;
   adultos: number;
   criancas: number;
+  /** Preço da primeira noite (com IVA). Com várias épocas ou preço combinado, ver `precos`. */
   preco_noite: number;
   total: number;
+  /** O preço de cada noite, por troços: as noites seguidas com o mesmo preço. Fica o da altura da reserva. */
+  precos?: TrocoPreco[];
+  /** Preço por noite (com IVA) combinado com o hóspede; nulo = preço de tabela. */
+  preco_combinado?: number | null;
+  preco_combinado_por?: string | null;
+  preco_combinado_em?: string | null;
   tipo_id: string;
   tipo: string;
   quarto_id: string | null;
@@ -109,6 +116,30 @@ export interface Reserva {
   confirmado_em: string | null;
   /** Só nos pedidos online: quartos desse tipo ainda livres nessas noites. */
   livres?: number;
+}
+
+/** Noites seguidas com o mesmo preço (época, preço de sempre ou preço combinado). */
+export interface TrocoPreco {
+  de: string;
+  noites: number;
+  /** Com IVA, por noite. */
+  preco: number;
+  liquido: number;
+  /** Nome da época, ou nulo (preço de sempre ou combinado). */
+  epoca: string | null;
+  combinado: boolean;
+}
+
+/** Época de preços: período com o preço por noite (com IVA) de cada tipo. `ate` é a última noite. */
+export interface Epoca {
+  id: string;
+  nome: string;
+  de: string;
+  ate: string;
+  noites: number;
+  passada: boolean;
+  a_decorrer: boolean;
+  precos: { tipo_id: string; tipo: string; preco: number }[];
 }
 
 export interface LinhaConta {
@@ -180,6 +211,8 @@ export interface Disponibilidade {
   capacidade: number;
   ordem: number;
   preco_noite: number;
+  /** O preço de cada noite nessas datas (épocas). Com `excepto`, o da reserva que se altera. */
+  precos?: TrocoPreco[];
   noites: number;
   total: number;
   livres: number;
@@ -351,7 +384,7 @@ export interface HotelPublico {
 
 export interface DisponibilidadePublica {
   noites: number;
-  tipos: { id: string; nome: string; capacidade: number; preco_noite: number; total: number; cabe: boolean; disponivel: boolean }[];
+  tipos: { id: string; nome: string; capacidade: number; preco_noite: number; total: number; cabe: boolean; disponivel: boolean; /** Várias épocas nessas noites: preco_noite é a média. */ varios_precos?: boolean }[];
 }
 
 export interface PedidoFeito { numero: number; hotel: string; tipo: string; entrada: string; saida: string; noites: number; total: number; estado: "pendente" }
@@ -382,6 +415,8 @@ export interface CopiaReservas {
   aparelho: { nome: string; este: boolean; definido_em: string } | null;
   /** usa_quartos_de: o tipo cujos quartos este vende (quartos partilhados); limite_noite: só nesses tipos. */
   tipos: { tipo_id: string; nome: string; capacidade: number; ordem: number; preco_noite: number; usa_quartos_de?: string | null; limite_noite?: number | null }[];
+  /** Preços das épocas que ainda vêm (com IVA, por noite; `ate` é a última noite). Ausente nas cópias antigas. */
+  epocas?: { tipo_id: string; de: string; ate: string; preco: number; nome: string }[];
   quartos: { id: string; nome: string; piso: string | null; tipo_id: string }[];
   /** tipo_id: o grupo de quartos que a reserva gasta; tipo_reservado: o tipo vendido. */
   reservas: { id: string; quarto_id: string | null; tipo_id: string; tipo_reservado?: string; entrada: string; saida: string }[];
