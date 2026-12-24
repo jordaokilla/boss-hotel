@@ -11,7 +11,7 @@ import type { Cliente, Conta, DocIdent, Disponibilidade, Eu, Forma, ProdutoBoss 
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
 import { ImprimirDocumento } from "@/components/ImprimirDocumento";
-import { EnviarPorEmail } from "@/components/EnviarPorEmail";
+import { ImprimirOuEnviar } from "@/components/ImprimirOuEnviar";
 import { AvisoCopia, Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
 import { CampoPrecoCombinado, ResumoPrecos, lerKz } from "@/components/Precos";
 
@@ -449,9 +449,14 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
 
       {facturaFinal?.invoice_id && (
         <section className="card space-y-3 p-4">
-          <h2 className="font-display text-lg font-bold">Imprimir ou enviar a factura</h2>
-          <ImprimirDocumento invoiceId={facturaFinal.invoice_id} texto={`Imprimir ${resultado?.tipo === "FR" ? "a Factura-Recibo" : "a Factura"}`} semRede={semRede} />
-          {!semRede && <EnviarPorEmail key={facturaFinal.invoice_id} esquema="hotel" chave={facturaFinal.invoice_id} />}
+          <h2 className="font-display text-lg font-bold">A factura</h2>
+          <ImprimirOuEnviar
+            key={facturaFinal.invoice_id}
+            esquema="hotel"
+            chave={facturaFinal.invoice_id}
+            semEmail={semRede}
+            painelImprimir={<ImprimirDocumento invoiceId={facturaFinal.invoice_id} texto={`Imprimir ${resultado?.tipo === "FR" ? "a Factura-Recibo" : "a Factura"}`} semRede={semRede} />}
+          />
         </section>
       )}
 
@@ -557,12 +562,18 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
       <Folha aberta={folha === "alterar"} titulo={c.estado === "pendente" ? "Alterar o pedido" : "Alterar a reserva"} onFechar={() => setFolha(null)}>
         {folha === "alterar" && <FolhaAlterar c={c} onFeito={actualizar} />}
       </Folha>
-      <Folha aberta={imprimir !== null} titulo={imprimir ? `Imprimir ou enviar ${imprimir.numero}` : "Imprimir ou enviar"} onFechar={() => setImprimir(null)}>
+      <Folha aberta={imprimir !== null} titulo={imprimir ? imprimir.numero : "Documento"} onFechar={() => setImprimir(null)}>
         {imprimir && (
           <div className="space-y-3">
             <p className="text-sm text-muted">{imprimir.nome}</p>
-            <ImprimirDocumento key={imprimir.invoiceId} invoiceId={imprimir.invoiceId} semRede={semRede} />
-            {!semRede && <EnviarPorEmail key={`email-${imprimir.invoiceId}`} esquema="hotel" chave={imprimir.invoiceId} />}
+            <ImprimirOuEnviar
+              key={imprimir.invoiceId}
+              esquema="hotel"
+              chave={imprimir.invoiceId}
+              titulo="Como entregar o documento?"
+              semEmail={semRede}
+              painelImprimir={<ImprimirDocumento invoiceId={imprimir.invoiceId} semRede={semRede} />}
+            />
           </div>
         )}
       </Folha>
