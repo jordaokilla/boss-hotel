@@ -92,3 +92,12 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Sem internet funcionam: Hoje, Mapa, Reservas, Reserva e Verificações a partir de cópias guardadas no aparelho; a limpeza, a verificação dos quartos e o check-in de reservas confirmadas com quarto atribuído ficam numa fila (as fichas das chegadas do dia copiam-se sozinhas); reservas provisórias só no aparelho que o gerente escolhe (Gestão › Sem internet).
 - Ao voltar a ligação, a fila segue para as funções `*_sem_rede`, que recusam repetidos pelo número do envio. Os choques aparecem na faixa e em Hoje («Feito sem internet»).
 - A prova no navegador está em `base-de-testes/sem-rede/provas_navegador.mjs` e não toca em nenhuma base.
+- Check-out sem internet (facturas em contingência, migração `20270616090000_hotel_contingencia.sql`, com a peça comum
+  `20270615090000_restaurante_contingencia.sql`): `lib/contingencia.ts` (série do aparelho, número e hash no aparelho,
+  60 dias no máximo), `lib/contingenciaContas.ts` (as contas de `hotel._linhas`, provadas contra a base),
+  `components/CheckoutSemRede.tsx` e `lib/facturaA4.ts` (o A4 feito no aparelho; com internet o A4 continua a ser o PDF
+  do BOSS). Sem internet é sempre Factura-Recibo da estadia inteira; a caução abate-se no BOSS ao chegar (NC sobre a FA,
+  o resto devolve-se); a crédito espera pela ligação. A factura vai pela fila (acção «checkout») para
+  `hotel.checkout_contingencia`; uma recusada volta a seguir sozinha (`voltarAEnviar`) e não se sai da conta com
+  facturas por enviar. Ligado por hotel em `hotel.definicoes.contingencia` (por omissão sim).
+  Provas: `base-de-testes/contingencia/` (`repor.sh` num Postgres local, `contas.test.mjs`, `provas_navegador.mjs`).

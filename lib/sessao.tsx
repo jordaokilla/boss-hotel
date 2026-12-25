@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api, eFalhaDeRede, mensagem } from "./api";
 import { ouvirLigacao } from "./sem-rede/ligacao";
-import { euGuardado, limparSemRede, prepararSemRede, quantasPorEnviar } from "./semRede";
+import { euGuardado, facturasPorEnviar, limparSemRede, prepararSemRede, quantasPorEnviar } from "./semRede";
 import { supabase } from "./supabase";
 import { BASE_DE_TESTES } from "./config";
 import { porta } from "./segundoFactor";
@@ -81,6 +81,12 @@ export function SessaoProvider({ children }: { children: React.ReactNode }) {
   }, [semRede, recarregar]);
 
   const sair = useCallback(async () => {
+    // Uma factura emitida sem internet já está nas mãos do hóspede: tem de chegar ao BOSS antes de se sair da conta.
+    const facturas = facturasPorEnviar().length;
+    if (facturas > 0) {
+      window.alert(`Há ${facturas === 1 ? "1 factura emitida sem internet que ainda não chegou" : `${facturas} facturas emitidas sem internet que ainda não chegaram`} ao BOSS. Não saia da conta neste aparelho: espere pela ligação.`);
+      return;
+    }
     const n = quantasPorEnviar();
     if (n > 0 && !window.confirm(`Há ${n === 1 ? "1 acção feita sem internet que ainda não chegou" : `${n} acções feitas sem internet que ainda não chegaram`} ao BOSS. Se sair agora, perdem-se. Sair mesmo assim?`)) return;
     await limparSemRede();

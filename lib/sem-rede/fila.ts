@@ -189,6 +189,20 @@ export async function arrumar(id: string) {
   await recarregar();
 }
 
+/**
+ * Volta a pôr na fila as acções recusadas que não se podem perder (por exemplo, uma factura já impressa: tem de entrar no
+ * servidor com o mesmo número). `deste`: quais. Envia-as outra vez pela ordem em que foram feitas.
+ */
+export async function voltarAEnviar(deste: (a: Accao) => boolean): Promise<number> {
+  const lista = cache.filter((a) => a.estado === "recusado" && deste(a));
+  for (const a of lista) {
+    a.estado = "por_enviar";
+    await gravar(a);
+  }
+  if (lista.length > 0) await recarregar();
+  return lista.length;
+}
+
 export function porEnviar(fila: Accao[] = cache): Accao[] {
   return fila.filter((a) => a.estado === "por_enviar" || a.estado === "a_enviar");
 }

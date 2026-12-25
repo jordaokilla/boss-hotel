@@ -394,9 +394,12 @@ export interface PedidoFeito { numero: number; hotel: string; tipo: string; entr
 /** Resposta da base a uma acção feita sem internet (hotel.*_sem_rede). */
 export interface RespostaSemRede {
   envio: string;
-  accao: "limpeza_marcar" | "limpeza_verificar" | "reserva" | "checkin";
-  /** feito; ultrapassado (o quarto mudou depois); quarto_mudado (outro quarto); sem_lugar; recusado. */
-  estado: "feito" | "ultrapassado" | "quarto_mudado" | "sem_lugar" | "recusado";
+  accao: "limpeza_marcar" | "limpeza_verificar" | "reserva" | "checkin" | "checkout";
+  /**
+   * feito; ultrapassado (o quarto mudou depois); quarto_mudado (outro quarto); sem_lugar; recusado; aviso (check-out
+   * sem internet que ficou feito mas precisa de atenção: conta mudada, estadia já fechada, caução de outro cliente).
+   */
+  estado: "feito" | "ultrapassado" | "quarto_mudado" | "sem_lugar" | "recusado" | "aviso";
   mensagem: string | null;
   feita_em: string;
   recebido_em: string;
@@ -426,7 +429,7 @@ export interface CopiaReservas {
 export interface AvisoSemRede {
   envio: string;
   accao: RespostaSemRede["accao"];
-  estado: "quarto_mudado" | "sem_lugar" | "recusado";
+  estado: "quarto_mudado" | "sem_lugar" | "recusado" | "aviso";
   mensagem: string | null;
   feita_em: string;
   recebido_em: string;

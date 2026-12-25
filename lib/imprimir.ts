@@ -12,6 +12,7 @@ import { AGT_QR_OPTIONS, agtQrSegments } from "./boss/agt-qr";
 import { displayDocumentNumber } from "./boss/documentNumber";
 import { buildReceiptHtml, receiptQrContent, type ReceiptData, type ReceiptPayment, type ReceiptWidth } from "./boss/invoiceReceipt";
 import { printHtmlInPage, printsWholePage } from "./boss/printInPage";
+import { buildFacturaA4Html } from "./facturaA4";
 
 /** Tamanho do papel: A4 (o normal no hotel) ou o rolo da impressora térmica. */
 export type Tamanho = "a4" | "80" | "58";
@@ -195,7 +196,12 @@ async function dadosDoTalao(invoiceId: string): Promise<ReceiptData> {
 }
 
 async function ficheiroDoTalao(dados: ReceiptData, largura: ReceiptWidth): Promise<File> {
-  const html = buildReceiptHtml(dados, largura);
+  const nome = `Talao ${String(dados.invoice?.full_number ?? "documento")}.pdf`;
+  return ficheiroDoHtml(buildReceiptHtml(dados, largura), largura, nome);
+}
+
+/** Um documento HTML em PDF, numa só página da largura do papel (talão ou A4 feito no aparelho). */
+async function ficheiroDoHtml(html: string, largura: number, nomeDoFicheiro: string): Promise<File> {
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
   frame.style.cssText = `position:fixed;left:-10000px;top:0;width:${Math.round(largura * 3.78)}px;height:200px;border:0`;
@@ -219,7 +225,7 @@ async function ficheiroDoTalao(dados: ReceiptData, largura: ReceiptWidth): Promi
     const altura = Math.max(40, (largura * h) / w);
     const pdf = new jsPDF({ unit: "mm", format: [largura, altura], orientation: "portrait" });
     pdf.addImage(img, "JPEG", 0, 0, largura, altura);
-    const nome = `Talao ${String(dados.invoice?.full_number ?? "documento")}.pdf`.replace(/[\\/:*?"<>|]/g, "-");
+    const nome = nomeDoFicheiro.replace(/[\\/:*?"<>|]/g, "-");
     return new File([pdf.output("blob")], nome, { type: "application/pdf" });
   } finally {
     frame.remove();
@@ -244,4 +250,32 @@ async function imprimirTalao(invoiceId: string, largura: ReceiptWidth): Promise<
 export async function imprimirDocumento(invoiceId: string, tamanho: Tamanho): Promise<void> {
   if (tamanho === "a4") return imprimirA4(invoiceId);
   return imprimirTalao(invoiceId, tamanho === "58" ? 58 : 80);
+}
+
+// ------------------------------------------------------------------ sem internet
+
+/**
+ * Imprime uma factura emitida neste aparelho sem internet (lib/contingencia.ts), com os dados já feitos: o talão do BOSS
+ * ou, em A4, a folha feita no aparelho (lib/facturaA4.ts), porque o PDF da Facturação precisa do servidor.
+ */
+export async function imprimirSemInternet(dados: ReceiptData, tamanho: Tamanho): Promise<void> {
+  const a4 = tamanho === "a4";
+  const largura = a4 ? 210 : tamanho === "58" ? 58 : 80;
+  const html = a4 ? buildFacturaA4Html(dados) : buildReceiptHtml(dados, largura as ReceiptWidth);
+  if (!imprimeNaMoldura() || (a4 && eTelemovel())) {
+    await entregarPdf(await ficheiroDoHtml(html, largura, `${a4 ? "Factura" : "Talao"} ${String(dados.invoice?.full_number ?? "documento")}.pdf`));
+    return;
+  }
+  if (!a4 && printsWholePage()) {
+    await printHtmlInPage(html);
+    return;
+  }
+  imprimirNaMoldura((f) => { f.srcdoc = html; });
+}
+
+/** O que a impressão sem internet precisa tem de estar no aparelho antes de a rede cair: o QR e o que faz o PDF. */
+export function prepararImpressaoSemRede() {
+  void import("qrcode").catch(() => undefined);
+  void import("html-to-image").catch(() => undefined);
+  void import("jspdf").catch(() => undefined);
 }

@@ -198,6 +198,8 @@ export const api = {
     rpc<RespostaSemRede>("checkin_sem_rede", { p_envio: envio, p_reserva: reserva, p, p_feita_em: feitaEm, p_aparelho: aparelho }),
   copiaReservas: (aparelho: string, dias = 120) => rpc<CopiaReservas>("copia_reservas", { p_aparelho: aparelho, p_dias: dias }),
   aparelhoReservasDefinir: (aparelho: string | null, nome?: string | null) => rpc<CopiaReservas>("aparelho_reservas_definir", { p_aparelho: aparelho, p_nome: nome ?? null }),
+  /** Check-out sem internet: a Factura-Recibo emitida no aparelho (lib/contingencia.ts), tal como foi impressa. */
+  checkoutContingencia: (p: Record<string, unknown>) => rpc<RespostaSemRede & { numero: string | null; invoice_id: string | null; total?: number; caucao_usada?: number; devolver?: number }>("checkout_contingencia", p),
   enviosAvisos: () => rpc<AvisoSemRede[]>("envios_avisos"),
   envioVisto: (envio: string) => rpc<AvisoSemRede[]>("envio_visto", { p_envio: envio }),
 };

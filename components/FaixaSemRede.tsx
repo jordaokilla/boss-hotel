@@ -22,7 +22,7 @@ export function FaixaSemRede({ papel }: { papel: Papel }) {
   const feitas = fila.filter((a) => a.estado === "feito");
   const oQue = papel === "limpeza"
     ? "Pode continuar a marcar os quartos: fica guardado neste aparelho e segue sozinho quando a ligação voltar."
-    : "Pode consultar o que estava guardado, marcar a limpeza e fazer o check-in das reservas com quarto; reservas novas só no aparelho escolhido pelo gerente. Tudo segue sozinho quando a ligação voltar.";
+    : "Pode consultar o que estava guardado, marcar a limpeza, fazer o check-in das reservas com quarto e o check-out (a factura sai deste aparelho); reservas novas só no aparelho escolhido pelo gerente. Tudo segue sozinho para o BOSS e para a AGT quando a ligação voltar.";
 
   if (ligado && pendentes.length === 0 && problemas.length === 0 && feitas.length === 0) return null;
 
@@ -69,7 +69,9 @@ export function FaixaSemRede({ papel }: { papel: Papel }) {
                       <span className="block text-xs text-muted">Feita às {hora(a.feita_em)}{a.enviado_em ? ` · chegou às ${hora(a.enviado_em)}` : ""}</span>
                       {a.mensagem && <span className={`mt-1 block text-sm ${a.estado === "recusado" ? "font-semibold text-danger" : ""}`}>{a.mensagem}</span>}
                     </span>
-                    <button type="button" className="btn btn-ghost btn-sm shrink-0" onClick={() => void arrumar(a.id)}>Percebi</button>
+                    {a.tipo === "checkout" && a.estado === "recusado"
+                      ? <span className="shrink-0 text-xs font-semibold text-danger">Volta a seguir sozinha</span>
+                      : <button type="button" className="btn btn-ghost btn-sm shrink-0" onClick={() => void arrumar(a.id)}>Percebi</button>}
                   </li>
                 ))}
               </ul>

@@ -31,3 +31,9 @@ Esta pasta não importa nada do Hotel. É feita para ser copiada tal como está 
 - **Saúde:** os dados clínicos não devem ficar em cópia no aparelho. Guardar só a agenda do dia, sem notas clínicas. Apagar tudo ao sair (`apagarCopias`, `apagarFila`).
 - **Sair da sessão:** se houver acções por enviar, pedir confirmação antes de apagar.
 - **Imagens:** use `unoptimized` nas imagens fixas da moldura, ou guarde-as em `extras`, porque `/_next/image` só fica na cache depois de ser pedido.
+
+## Acções que não se podem perder
+
+`voltarAEnviar(filtro)` (em `fila.ts`) volta a pôr na fila as acções recusadas que o filtro escolhe. O Hotel usa-o para
+as facturas emitidas sem internet: já estão impressas, por isso têm de entrar no servidor com o mesmo número, e voltam a
+seguir sempre que a ligação volta.
