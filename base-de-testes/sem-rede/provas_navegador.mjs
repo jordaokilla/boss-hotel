@@ -1,7 +1,8 @@
 // Prova no navegador do modo sem internet do BOSS Hotel, com a base simulada (fixtures do hotel de demonstração).
 // Uso: npm run build && npx next start -p 3100; depois: node base-de-testes/sem-rede/provas_navegador.mjs <pasta-capturas>
 // Não toca em nenhuma base: o navegador recebe as respostas de dados.mjs.
-import { chromium } from "playwright";
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
 import { fixtures, dia, quartoPorNome } from "./dados.mjs";
 const BASE = "http://localhost:3100", SB = "https://zryznrmlesjlgufqykye.supabase.co";
 const PASTA = process.argv[2] ?? "/tmp/provas-sem-rede/capturas";

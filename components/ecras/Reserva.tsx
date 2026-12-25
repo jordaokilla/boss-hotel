@@ -4,7 +4,8 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowLeft, CloudOff, Mail, Phone, Plus, Printer, Trash2 } from "lucide-react";
 import { ErroBase, api } from "@/lib/api";
-import { CHAVES, checkinSemRede, checkinsPorEnviar } from "@/lib/semRede";
+import { CHAVES, checkinSemRede, checkinsPorEnviar, facturaDaEstadia } from "@/lib/semRede";
+import { CheckoutSemRede, ImprimirSemInternet } from "@/components/CheckoutSemRede";
 import { useFila, useLigacao } from "@/lib/sem-rede/react";
 import { DOC_IDENT, DOCUMENTO, FORMA, ORIGEM, data, hojeEmLuanda, kz, noites, plural, quantidade, somaDias } from "@/lib/formato";
 import type { Cliente, Conta, DocIdent, Disponibilidade, Eu, Forma, ProdutoBoss } from "@/lib/tipos";
@@ -377,6 +378,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
   const [novaSaida, setNovaSaida] = useState("");
   const [novoQuarto, setNovoQuarto] = useState("");
   const [imprimir, setImprimir] = useState<{ invoiceId: string; numero: string; nome: string } | null>(null);
+  const [erroImpressao, setErroImpressao] = useState<string | null>(null);
   const a = useAccao();
   if (erro && !c) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
   if (!c) return <Carregar />;
@@ -384,6 +386,8 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
   const feito = (r: Conta | null) => { if (r) { setDados(r); setFolha(null); } };
   const semRede = !ligado || copiaEm !== null;
   const checkinPorEnviar = checkinsPorEnviar(fila).some((x) => x.args.reserva === c.id);
+  // O check-out feito neste aparelho sem internet (a factura ainda está na fila, por enviar ou já respondida).
+  const saidaAqui = facturaDaEstadia(c.id, fila);
   const actualizar = async () => { await recarregar(); setFolha(null); };
   const livres = quartosLivres(disp);
   const resultado = c.resultado;
@@ -394,7 +398,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
     <div className="mx-auto max-w-2xl space-y-5">
       <Link href="/reservas" className="inline-flex items-center gap-1 text-sm font-semibold text-muted"><ArrowLeft size={15} aria-hidden />Reservas</Link>
       {copiaEm && <AvisoCopia em={copiaEm} />}
-      {semRede && <p className="text-sm text-muted">{c.estado === "confirmada" && c.quarto_id ? "Sem internet faz-se o check-in no quarto da reserva. Check-out, caução e a conta precisam de internet." : c.estado === "em_casa" ? "Check-out, caução e a conta precisam de internet." : "Check-in, check-out, caução e a conta precisam de internet."}</p>}
+      {semRede && <p className="text-sm text-muted">{c.estado === "confirmada" && c.quarto_id ? "Sem internet faz-se o check-in no quarto da reserva e, depois, o check-out com a factura emitida neste aparelho. A caução e a conta precisam de internet." : c.estado === "em_casa" ? "Sem internet, o check-out faz-se com a factura emitida neste aparelho. A caução, lançar na conta e mudar de quarto precisam de internet." : "Check-in, check-out, caução e a conta precisam de internet."}</p>}
       {checkinGuardado && (
         <p className="rounded-xl bg-success-soft px-4 py-3 text-sm font-medium text-success" role="status">
           Check-in de {c.hospede.nome} guardado neste aparelho. Segue para o BOSS quando a internet voltar; se a reserva tiver mudado entretanto, aparece um aviso em Hoje.
@@ -444,6 +448,27 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
           </p>
           {resultado.devolver > 0 && <p className="font-bold">Devolva {kz(resultado.devolver)} ao hóspede.</p>}
         </div>
+      )}
+
+      {saidaAqui && (
+        <section className={`card space-y-3 p-5 ${saidaAqui.estado === "recusado" ? "border-danger bg-danger-soft" : "border-success bg-success-soft"}`} role="status">
+          <div className={saidaAqui.estado === "recusado" ? "text-danger" : "text-success"}>
+            <p className="font-display text-lg font-bold">Check-out feito sem internet</p>
+            <p className="text-[15px]">
+              Factura-Recibo {saidaAqui.args.factura.full_number} · {kz(saidaAqui.args.factura.total)}.
+              {saidaAqui.args.factura.caucao > 0 && ` Caução abatida: ${kz(saidaAqui.args.factura.caucao)}.`}
+              {saidaAqui.args.factura.pagamentos[0] && ` Recebido agora: ${kz(saidaAqui.args.factura.pagamentos[0].valor)} (${FORMA[saidaAqui.args.factura.pagamentos[0].forma]}).`}
+            </p>
+            {saidaAqui.args.factura.devolver > 0 && <p className="font-bold">Devolva {kz(saidaAqui.args.factura.devolver)} ao hóspede.</p>}
+            <p className="mt-1 text-sm">
+              {saidaAqui.estado === "por_enviar" || saidaAqui.estado === "a_enviar"
+                ? <><CloudOff size={13} aria-hidden className="mr-1 inline" />A factura está neste aparelho e segue para o BOSS e para a AGT quando a ligação voltar.</>
+                : saidaAqui.estado === "recusado" ? saidaAqui.mensagem : saidaAqui.mensagem ?? "A factura já chegou ao BOSS."}
+            </p>
+          </div>
+          {erroImpressao && <Erro texto={`A factura ficou guardada, mas não saiu na impressora: ${erroImpressao}`} />}
+          <ImprimirSemInternet eu={eu} f={saidaAqui.args.factura} />
+        </section>
       )}
 
       {facturaFinal?.invoice_id && (
@@ -517,7 +542,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
             {c.caucao > 0 && <Linha nome="Caução" valor={`− ${kz(c.caucao)}`} />}
             <Linha nome="A pagar" valor={kz(c.se_sair_hoje.por_pagar)} forte />
           </div>
-          <button type="button" className="btn btn-strong w-full" onClick={() => setFolha("checkout")}>Fazer o check-out</button>
+          {!saidaAqui && <button type="button" className="btn btn-strong w-full" onClick={() => setFolha("checkout")}>Fazer o check-out</button>}
           <div className="grid grid-cols-3 gap-2">
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setNovaSaida(c.saida); setFolha("saida"); }}>Mudar a saída</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setNovoQuarto(""); setFolha("quarto"); }}>Mudar de quarto</button>
@@ -551,7 +576,11 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
       <Folha aberta={folha === "caucao"} titulo="Receber caução" onFechar={() => setFolha(null)}><FolhaCaucao c={c} onFeito={feito} /></Folha>
       <Folha aberta={folha === "checkin"} titulo="Check-in" onFechar={() => setFolha(null)}><FolhaCheckin c={c} disp={disp} semRede={semRede} onFeito={(r, guardado) => { feito(r); setCheckinGuardado(!!guardado); }} /></Folha>
       <Folha aberta={folha === "extra"} titulo="Lançar na conta" onFechar={() => setFolha(null)}><FolhaExtra c={c} onFeito={feito} /></Folha>
-      <Folha aberta={folha === "checkout"} titulo="Check-out" onFechar={() => setFolha(null)}><FolhaCheckout c={c} onFeito={feito} /></Folha>
+      <Folha aberta={folha === "checkout"} titulo={semRede ? "Check-out sem internet" : "Check-out"} onFechar={() => setFolha(null)}>
+        {folha === "checkout" && (semRede
+          ? <CheckoutSemRede eu={eu} c={c} onFeito={(r) => { setErroImpressao(r.erroImpressao); setDados({ ...c, estado: "saiu", caucao: 0 }); setFolha(null); }} />
+          : <FolhaCheckout c={c} onFeito={feito} />)}
+      </Folha>
       <Folha aberta={folha === "alterar"} titulo={c.estado === "pendente" ? "Alterar o pedido" : "Alterar a reserva"} onFechar={() => setFolha(null)}>
         {folha === "alterar" && <FolhaAlterar c={c} onFeito={actualizar} />}
       </Folha>

@@ -7,16 +7,26 @@
  *    ficha de cada reserva aberta, e a cópia para reservar (tipos, preços, quartos e reservas de 120 dias).
  *  - Acções que se fazem sem internet: marcar a limpeza, verificar o quarto, o check-in de uma reserva confirmada com
  *    quarto atribuído (a ficha das chegadas do dia fica copiada) e, no aparelho escolhido pelo gerente, reservas
- *    provisórias. Tudo o resto (check-out, caução, contas, facturas) precisa de ligação.
+ *    provisórias.
+ *  - O check-out sem internet (lib/contingencia.ts): a Factura-Recibo da estadia sai neste aparelho, com a série dele,
+ *    e vai pela MESMA fila (acção «checkout»), depois do check-in que ainda lá estiver; quando a ligação voltar, o BOSS
+ *    grava-a como foi impressa, faz o check-out, abate a caução e envia-a à AGT. Uma factura recusada volta a seguir em
+ *    cada envio (já está nas mãos do hóspede: tem de entrar com o mesmo número), e não se sai da conta com facturas
+ *    por enviar. A caução, as contas, mudar de quarto e facturar a crédito continuam a precisar de ligação.
  */
 import { api, eFalhaDeRede, type DadosFicha, type DadosReserva } from "./api";
 import { SUPABASE_KEY, SUPABASE_URL } from "./config";
 import { hojeEmLuanda, somaDias } from "./formato";
 import { ambitoActual, apagarCopias, definirAmbito, guardarCopia } from "./sem-rede/copias";
-import { apagarFila, definirFalhaDeRede, definirSessaoTerminada, fazer, mudouAmbito, porEnviar, registarEnviador, filaActual, type Accao, type RespostaEnvio } from "./sem-rede/fila";
-import { definirSonda, estaLigado } from "./sem-rede/ligacao";
+import { apagarFila, definirFalhaDeRede, definirSessaoTerminada, enfileirar, enviarFila, fazer, mudouAmbito, porEnviar, registarEnviador, filaActual, voltarAEnviar, type Accao, type RespostaEnvio } from "./sem-rede/fila";
+import { definirSonda, estaLigado, ouvirLigacao } from "./sem-rede/ligacao";
+import { BASE_DE_TESTES } from "./config";
+import { supabase } from "./supabase";
+import { prepararImpressaoSemRede } from "./imprimir";
+import { emitirSemInternet, marcarRecusada, prepararContingencia, registarPeriodo, type FacturaSemInternet } from "./contingencia";
+import type { EstadiaCopia } from "./contingenciaContas";
 import { lerComCopia } from "./sem-rede/react";
-import type { Conta, CopiaReservas, Disponibilidade, Eu, EstadoItem, Limpeza, Painel, QuartoLimpeza, Reserva, RespostaSemRede } from "./tipos";
+import type { Conta, CopiaReservas, Disponibilidade, Eu, EstadoItem, Forma, Limpeza, Painel, QuartoLimpeza, Reserva, RespostaSemRede } from "./tipos";
 
 // ------------------------------------------------------------------ aparelho e âmbito
 
@@ -56,10 +66,12 @@ export function euGuardado(userId: string): Eu | null {
 const ambitoDe = (eu: Eu) => `hotel:${eu.user_id}:${eu.hotel?.id ?? eu.company_id ?? "-"}`;
 
 let preparado: string | null = null;
+let euActual: Eu | null = null;
 
 /** Chamado quando a sessão fica pronta: âmbito, sonda, enviadores e as cópias de que o ecrã vai precisar. */
 export function prepararSemRede(eu: Eu) {
   guardarEu(eu);
+  euActual = eu;
   const ambito = ambitoDe(eu);
   definirFalhaDeRede(eFalhaDeRede);
   definirSessaoTerminada((e) => /sessão terminou|JWT|token/i.test(String((e as Error)?.message ?? e)));
@@ -78,6 +90,8 @@ export function prepararSemRede(eu: Eu) {
     definirAmbito(ambito);
     void mudouAmbito();
   }
+  instalarFacturas();
+  prepararImpressaoSemRede();
   void aquecer(eu);
 }
 
@@ -89,12 +103,18 @@ export async function limparSemRede() {
   await apagarCopias(ambito);
   await apagarFila(ambito);
   preparado = null;
+  euActual = null;
   try { localStorage.removeItem(CHAVE_EU); } catch { /* nada */ }
 }
 
 /** Quantas acções estão por enviar (para avisar antes de sair da conta). */
 export function quantasPorEnviar(): number {
   return porEnviar().length;
+}
+
+/** Facturas emitidas sem internet que ainda não ficaram no BOSS (por enviar ou recusadas): não se pode sair da conta. */
+export function facturasPorEnviar(fila: Accao[] = filaActual()): Accao<ArgsCheckout>[] {
+  return fila.filter((a) => a.tipo === "checkout" && a.estado !== "feito" && a.estado !== "aviso") as Accao<ArgsCheckout>[];
 }
 
 // ------------------------------------------------------------------ leituras com cópia
@@ -120,6 +140,7 @@ let ultimoAquecer = 0;
 
 /** Com ligação, actualiza as cópias dos ecrãs principais (no máximo de 5 em 5 minutos). */
 async function aquecer(eu: Eu) {
+  void prepararContingencia(eu, aparelhoId(), seriePorEnviar);
   if (!estaLigado() || Date.now() - ultimoAquecer < 5 * 60 * 1000) return;
   ultimoAquecer = Date.now();
   const hoje = hojeEmLuanda();
@@ -160,6 +181,7 @@ const ESTADO_FILA: Record<RespostaSemRede["estado"], RespostaEnvio["estado"]> = 
   quarto_mudado: "aviso",
   sem_lugar: "recusado",
   recusado: "recusado",
+  aviso: "aviso",
 };
 
 const resposta = (r: RespostaSemRede): RespostaEnvio => ({ estado: ESTADO_FILA[r.estado], mensagem: r.mensagem, resultado: r });
@@ -186,6 +208,87 @@ registarEnviador("checkin", async (a) => {
   const x = a as Accao<ArgsCheckin>;
   return resposta(await api.checkinSemRede(x.id, x.args.reserva, x.args.p, x.feita_em, aparelhoId()));
 });
+
+// ------------------------------------------------------------------ check-out sem internet
+
+export interface ArgsCheckout { factura: FacturaSemInternet }
+
+/** A série que ainda tem facturas na fila (então o aparelho sabe mais do que o BOSS). */
+function seriePorEnviar(serie: string): boolean {
+  return facturasPorEnviar().some((a) => a.args.factura.serie === serie);
+}
+
+/** A última factura desta série que o aparelho ainda guarda na fila. */
+function ultimaGuardada(serie: string): { numero: number; hash: string } | null {
+  const todas = filaActual().filter((a) => a.tipo === "checkout").map((a) => (a as Accao<ArgsCheckout>).args.factura).filter((f) => f.serie === serie);
+  if (todas.length === 0) return null;
+  const f = todas.reduce((m, x) => (x.numero > m.numero ? x : m));
+  return { numero: f.numero, hash: f.hash };
+}
+
+registarEnviador("checkout", async (a) => {
+  const x = a as Accao<ArgsCheckout>;
+  const f = x.args.factura;
+  let r;
+  try {
+    r = await api.checkoutContingencia({
+      p_envio: x.id, p_reserva: f.reserva, p_aparelho: f.aparelho, p_serie: f.serie, p_numero: f.numero, p_feita_em: f.feita_em,
+      p_data: f.data, p_noites: f.noites,
+      p_linhas: f.linhas.map((l) => ({ produto: l.produto, nome: l.nome, quantidade: l.quantidade, preco: l.preco, taxa: l.taxa, isencao: l.isencao, subtotal: l.subtotal, iva: l.iva })),
+      p_total: f.total, p_hash: f.hash, p_pagamentos: f.pagamentos,
+      p_cliente: f.cliente ? (f.cliente.id ? { id: f.cliente.id } : { nome: f.cliente.nome, nif: f.cliente.nif }) : null,
+      p_emitida_por: f.emitida_por,
+    });
+  } catch (error) {
+    // A base recusou (não foi a rede nem a sessão): a factura impressa não ficou no BOSS e o aparelho pára de emitir.
+    // Volta a seguir no próximo envio (voltarAEnviar), com o mesmo número.
+    if (!eFalhaDeRede(error) && !/JWT|token|sessão/i.test(String((error as Error)?.message ?? error))) {
+      if (euActual) await marcarRecusada(euActual, (error as Error).message);
+      return { estado: "recusado", mensagem: `${f.full_number}: ${(error as Error).message} A factura foi impressa mas ainda não ficou no BOSS: volta a seguir sozinha. Chame o gerente.` };
+    }
+    throw error;
+  }
+  if (r.invoice_id && !r.repetido && !BASE_DE_TESTES) {
+    // Já segue para a AGT; se falhar, a tarefa de reenvio do BOSS (agt-reenvio) apanha as facturas em contingência.
+    supabase().functions.invoke("agt-submit-document", { body: { invoiceId: r.invoice_id } }).catch((e) => console.error("Envio à AGT", e));
+  }
+  void registarPeriodo(f);
+  return { estado: r.estado === "aviso" ? "aviso" : "feito", mensagem: r.mensagem ? `${f.full_number}: ${r.mensagem}` : null, resultado: r };
+});
+
+let facturasInstaladas = false;
+/** Ao voltar a ligação, as facturas recusadas voltam à fila (estão impressas: têm de entrar no BOSS). */
+function instalarFacturas() {
+  if (facturasInstaladas || typeof window === "undefined") return;
+  facturasInstaladas = true;
+  const repor = async () => {
+    if (await voltarAEnviar((a) => a.tipo === "checkout")) void enviarFila();
+  };
+  ouvirLigacao((ligado) => { if (ligado) void repor(); });
+  setInterval(() => { if (estaLigado()) void repor(); }, 5 * 60 * 1000);
+}
+
+/** A factura emitida sem internet nesta estadia, ainda na fila do aparelho. */
+export function facturaDaEstadia(reserva: string, fila: Accao[] = filaActual()): Accao<ArgsCheckout> | null {
+  return (fila.filter((a) => a.tipo === "checkout") as Accao<ArgsCheckout>[]).find((a) => a.args.factura.reserva === reserva) ?? null;
+}
+
+/**
+ * Check-out sem internet: emite a Factura-Recibo neste aparelho e põe-na na fila antes de imprimir. A cópia da ficha
+ * passa a «saiu», para o ecrã mostrar o que a recepção fez. Quem chama imprime a factura a seguir.
+ */
+export async function checkoutSemInternet(o: { eu: Eu; conta: Conta; estadia: EstadiaCopia; forma: Forma | null; cliente: FacturaSemInternet["cliente"] }): Promise<FacturaSemInternet> {
+  if (facturaDaEstadia(o.estadia.reserva_id)) throw new Error("O check-out desta estadia já foi feito neste aparelho.");
+  const factura = await emitirSemInternet({
+    eu: o.eu, aparelho: aparelhoId(), estadia: o.estadia, forma: o.forma, cliente: o.cliente, ultimaGuardada,
+    guardar: async (f) => {
+      await enfileirar<ArgsCheckout>("checkout", { factura: f }, `Check-out de ${f.hospede ?? o.conta.hospede.nome}${f.quarto ? `, quarto ${f.quarto}` : ""}: ${f.full_number}`);
+    },
+  });
+  await guardarCopia(CHAVES.conta(o.conta.id), { ...o.conta, estado: "saiu", caucao: 0 });
+  if (estaLigado()) void enviarFila();
+  return factura;
+}
 
 const LIMPEZA_TEXTO: Record<Limpeza, string> = { limpo: "limpo", sujo: "por limpar", a_limpar: "a limpar", fora_servico: "fora de serviço" };
 
