@@ -4,7 +4,7 @@ import { CloudOff, Printer } from "lucide-react";
 import { mensagem } from "@/lib/api";
 import { FORMA, kz, plural, quantidade } from "@/lib/formato";
 import { checkoutSemInternet } from "@/lib/semRede";
-import { MENCAO, clientesGuardados, dadosDaFacturaSemInternet, estadiaGuardada, ouvirProntidao, preverCheckout, prontidao, type ClienteGuardado, type FacturaSemInternet, type Previsao, type Prontidao } from "@/lib/contingencia";
+import { clientesGuardados, dadosDaFacturaSemInternet, estadiaGuardada, ouvirProntidao, preverCheckout, prontidao, type ClienteGuardado, type FacturaSemInternet, type Previsao, type Prontidao } from "@/lib/contingencia";
 import { problemaDoNif, soNif, type EstadiaCopia } from "@/lib/contingenciaContas";
 import { TAMANHOS, guardarTamanho, imprimirSemInternet, tamanhoGuardado, type Tamanho } from "@/lib/imprimir";
 import type { Conta, Eu, Forma } from "@/lib/tipos";
@@ -120,7 +120,7 @@ export function CheckoutSemRede({ eu, c, onFeito }: { eu: Eu; c: Conta; onFeito:
       <p className="flex gap-2 rounded-xl bg-divider p-3 text-sm">
         <CloudOff size={16} aria-hidden className="mt-0.5 shrink-0" />
         <span><span className="font-semibold">Sem internet: a Factura-Recibo sai deste aparelho.</span>{" "}
-          Leva a menção «{MENCAO.replace(/\.$/, "")}» e segue para o BOSS e para a AGT quando a ligação voltar.</span>
+          Segue para o BOSS quando a ligação voltar.</span>
       </p>
       <ul className="card divide-y divide-line px-4">
         {conta.linhas.map((l, i) => (

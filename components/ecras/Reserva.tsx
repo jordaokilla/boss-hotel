@@ -463,7 +463,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
             {saidaAqui.args.factura.devolver > 0 && <p className="font-bold">Devolva {kz(saidaAqui.args.factura.devolver)} ao hóspede.</p>}
             <p className="mt-1 text-sm">
               {saidaAqui.estado === "por_enviar" || saidaAqui.estado === "a_enviar"
-                ? <><CloudOff size={13} aria-hidden className="mr-1 inline" />A factura está neste aparelho e segue para o BOSS e para a AGT quando a ligação voltar.</>
+                ? <><CloudOff size={13} aria-hidden className="mr-1 inline" />A factura está neste aparelho e segue para o BOSS quando a ligação voltar.</>
                 : saidaAqui.estado === "recusado" ? saidaAqui.mensagem : saidaAqui.mensagem ?? "A factura já chegou ao BOSS."}
             </p>
           </div>
