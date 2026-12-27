@@ -191,6 +191,21 @@ begin
   perform _ok('aviso: título e texto', v ->> 'titulo' = 'Quarto usado sem hóspede' and v ->> 'texto' like 'O quarto 101 foi usado%', v::text);
   perform _ok('aviso: vai aos gerentes e ao dono, não a quem disse', (select array_agg(x order by x) from jsonb_array_elements_text(v -> 'destinatarios') x)
               = array['00000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000000f5'], v::text);
+  -- Caução devolvida: sem o aviso de notas de crédito do BOSS vai também ao dono; com ele, só aos gerentes da equipa.
+  select * into a from hotel.avisos x where x.tipo = 'ocorrencia'
+     and x.ocorrencia_id = (select id from hotel.ocorrencias where tipo = 'caucao_devolvida');
+  v := hotel._aviso_mensagem(a);
+  perform _ok('caução devolvida, sem o aviso de NC do BOSS: o dono também recebe',
+              (v -> 'destinatarios') ? '00000000-0000-0000-0000-0000000000f5', v::text);
+  execute 'create function public.facturas_nc_avisar_dono() returns trigger language plpgsql as $x$ begin return null; end $x$';
+  v := hotel._aviso_mensagem(a);
+  perform _ok('caução devolvida, com o aviso de NC do BOSS: só os gerentes da equipa (o dono já tem o sino)',
+              not ((v -> 'destinatarios') ? '00000000-0000-0000-0000-0000000000f5') and jsonb_array_length(v -> 'destinatarios') >= 1, v::text);
+  select * into a from hotel.avisos x where x.tipo = 'ocorrencia'
+     and x.ocorrencia_id = (select id from hotel.ocorrencias where tipo = 'quarto_usado');
+  perform _ok('com o aviso de NC do BOSS, as outras ocorrências continuam a ir ao dono',
+              (hotel._aviso_mensagem(a) -> 'destinatarios') ? '00000000-0000-0000-0000-0000000000f5');
+  execute 'drop function public.facturas_nc_avisar_dono()';
   select * into a from hotel.avisos x where x.tipo = 'ocorrencia'
      and x.ocorrencia_id = (select id from hotel.ocorrencias where tipo = 'conta_anulada' and feito_por = '00000000-0000-0000-0000-0000000000f2');
   perform _ok('aviso de ocorrência já conferida: já não serve', hotel._aviso_mensagem(a) is null);
