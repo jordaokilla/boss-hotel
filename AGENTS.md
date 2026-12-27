@@ -42,6 +42,17 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   sem a chave `preco_combinado` mantém o que a reserva tiver. Provas em `base-de-testes/tarifas/`.
 - A folha «Nova reserva» muda o endereço com `history.replaceState` (`mesmaPagina`) só enquanto se está em `/reservas`:
   ao abrir a reserva acabada de fazer, a folha fecha-se e não pode voltar a escrever `/reservas` por cima do endereço novo.
+- Fraudes da equipa (migração `20270700090000_hotel_cortar_fraudes.sql`): tudo o que pode esconder dinheiro fica em
+  `hotel.ocorrencias` («Para conferir»: preço combinado abaixo da tabela, caução devolvida, check-out a crédito ou
+  antecipado, lançamento anulado, factura sem internet que não bate com a conta, quarto usado sem hóspede, diferença na
+  caixa), com quem, quando e quanto. O gerente vê-as em Gestão › Para conferir, no Hoje e no fecho do dia, e confere
+  cada uma (`ocorrencia_conferir`; um gerente da equipa não confere as suas, o dono sim). As graves chegam por aviso
+  (`hotel.avisos`, tipo `ocorrencia`) aos gerentes e ao dono. A recepção só baixa o preço combinado até
+  `definicoes.desconto_max_recepcao` (10 % por omissão); só o gerente devolve a caução ao cancelar; a limpeza diz «Foi
+  usado sem hóspede» (`limpeza_uso`); o fecho pede o numerário contado (`fecho_fechar(p_dia, p_nota, p_contado)`).
+  `checkout`, `checkout_contingencia`, `conta_anular`, `estadia_saida`, `reserva_cancelar`, `reserva_guardar` e `fecho`
+  envolvem as anteriores (`_<nome>_base`): uma migração futura que faça `create or replace` de uma delas tem de mexer na
+  `_base` ou repetir o registo da ocorrência. Provas em `base-de-testes/fraudes/` (`repor.sh` e `provas_navegador.mjs`).
 - Reserva online: `/reservar/<código>` (sem login) e o mesmo formulário dentro do website do hotel com
   `/incorporar.js`. O Progressier nunca aparece nessas páginas.
 - Tipos que usam os quartos de outro (`hotel.tipos.usa_quartos_de`, migração `20270428090000_hotel_quartos_partilhados.sql`):

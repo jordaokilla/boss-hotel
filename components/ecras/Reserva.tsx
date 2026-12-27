@@ -644,9 +644,14 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
           {comCaucao || c.caucao > 0 ? (
             <div className="space-y-2">
               <p className="text-sm">Esta reserva tem {kz(c.caucao)} de caução. O que faz com ela?</p>
-              <button type="button" className="btn btn-danger w-full" disabled={a.ocupado} onClick={async () => { if (await a.fazer(() => api.reservaCancelar(c.id, motivo || null, "devolver"))) await actualizar(); }}>Cancelar e devolver a caução</button>
-              <button type="button" className="btn btn-ghost w-full" disabled={a.ocupado} onClick={async () => { if (await a.fazer(() => api.reservaCancelar(c.id, motivo || null, "manter"))) await actualizar(); }}>Cancelar e manter a caução</button>
+              {eu.papel === "gerente" && (
+                <button type="button" className="btn btn-danger w-full" disabled={a.ocupado} onClick={async () => { if (await a.fazer(() => api.reservaCancelar(c.id, motivo || null, "devolver"))) await actualizar(); }}>Cancelar e devolver a caução</button>
+              )}
+              <button type="button" className={`btn w-full ${eu.papel === "gerente" ? "btn-ghost" : "btn-danger"}`} disabled={a.ocupado} onClick={async () => { if (await a.fazer(() => api.reservaCancelar(c.id, motivo || null, "manter"))) await actualizar(); }}>Cancelar e manter a caução</button>
               <p className="hint">Manter: a Factura de Adiantamento fica no BOSS, para a regularizar depois na Facturação.</p>
+              {eu.papel === "gerente"
+                ? <p className="hint">Devolver: sai uma nota de crédito em numerário e fica em «Para conferir».</p>
+                : <p className="hint">Só um gerente devolve a caução de uma reserva cancelada. Se o hóspede tem de receber o dinheiro, peça ao gerente.</p>}
             </div>
           ) : (
             <button type="submit" className="btn btn-danger w-full" disabled={a.ocupado}>Cancelar a reserva</button>

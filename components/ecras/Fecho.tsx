@@ -7,11 +7,14 @@ import { FORMA, data, hora, kz } from "@/lib/formato";
 import type { Eu, Forma } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Erro, ErroDeCarga, useAccao, useCarga } from "@/components/comum";
+import { ListaParaConferir } from "@/components/ParaConferir";
+import { lerKz } from "@/components/Precos";
 
 function Fecho({ eu }: { eu: Eu }) {
   const { dados: f, erro, recarregar, setDados } = useCarga(() => api.fecho(), []);
   const antigos = useCarga(() => (eu.papel === "gerente" ? api.fechos() : Promise.resolve([])), [eu.papel]);
   const [nota, setNota] = useState("");
+  const [contado, setContado] = useState("");
   const a = useAccao();
   if (erro && !f) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
   if (!f) return <Carregar />;
@@ -34,6 +37,18 @@ function Fecho({ eu }: { eu: Eu }) {
         {f.dinheiro.a_credito > 0 && <div className="flex justify-between py-2.5 text-[15px]"><span className="text-muted">Facturado a crédito</span><span className="tabular-nums">{kz(f.dinheiro.a_credito)}</span></div>}
       </div>
       <p className="text-sm text-muted">Chegaram {f.chegaram} · saíram {f.sairam} · em casa {f.em_casa}</p>
+
+      {(f.para_conferir?.length ?? 0) > 0 && (
+        <section className="space-y-2">
+          <h2 className="font-display text-lg font-bold">Para o gerente conferir</h2>
+          <p className="text-sm text-muted">
+            O que se fez hoje e fica registado para o gerente ver: preços abaixo da tabela, cauções devolvidas, saídas antes do previsto,
+            anulações e o resto.{eu.papel === "gerente" && (f.por_conferir_total ?? 0) > 0 ? <> Ao todo há {f.por_conferir_total} por conferir em <Link href="/gestao?aba=conferir" className="underline">Gestão</Link>.</> : null}
+          </p>
+          <ListaParaConferir lista={f.para_conferir!} podeConferir={eu.papel === "gerente"}
+            onConferida={(o) => setDados({ ...f, para_conferir: f.para_conferir!.map((x) => (x.id === o.id ? o : x)) })} />
+        </section>
+      )}
 
       {(f.por_chegar?.length ?? 0) > 0 && (
         <section className="space-y-2">
@@ -68,9 +83,32 @@ function Fecho({ eu }: { eu: Eu }) {
       </section>
 
       {f.ja_fechado ? (
-        <p className="rounded-xl bg-success-soft px-4 py-3 text-sm font-semibold text-success">Este dia já está fechado.</p>
+        <div className="space-y-2">
+          <p className="rounded-xl bg-success-soft px-4 py-3 text-sm font-semibold text-success">Este dia já está fechado.</p>
+          {f.numerario_contado !== undefined && f.numerario_contado !== null && (
+            <div className="card divide-y divide-line px-4 py-1">
+              <div className="flex justify-between py-2.5 text-[15px]"><span className="text-muted">Numerário esperado</span><span className="tabular-nums">{kz(f.numerario_esperado ?? 0)}</span></div>
+              <div className="flex justify-between py-2.5 text-[15px]"><span className="text-muted">Numerário contado</span><span className="tabular-nums">{kz(f.numerario_contado)}</span></div>
+              <div className={`flex justify-between py-2.5 text-[15px] font-semibold ${(f.diferenca ?? 0) !== 0 ? "text-danger" : ""}`}>
+                <span>{(f.diferenca ?? 0) < 0 ? "Falta" : (f.diferenca ?? 0) > 0 ? "Sobra" : "Diferença"}</span>
+                <span className="tabular-nums">{kz(Math.abs(f.diferenca ?? 0))}</span>
+              </div>
+            </div>
+          )}
+        </div>
       ) : (
-        <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); const r = await a.fazer(() => api.fechoFechar(null, nota)); if (r) { setDados({ ...r, ja_fechado: true }); antigos.recarregar(); } }}>
+        <form className="space-y-3" onSubmit={async (e) => {
+          e.preventDefault();
+          const n = !contado.trim() ? null : /^0+([,.]0+)?$/.test(contado.trim()) ? 0 : lerKz(contado);
+          if (contado.trim() && (n === null || n < 0)) { a.setErro("Escreva o numerário contado, por exemplo 25 000."); return; }
+          const r = await a.fazer(() => api.fechoFechar(null, nota, n));
+          if (r) { setDados({ ...r, ja_fechado: true }); antigos.recarregar(); }
+        }}>
+          <label className="block space-y-1.5">
+            <span className="text-sm font-semibold">Numerário contado na caixa</span>
+            <input className="field tabular-nums" inputMode="decimal" placeholder="Sem o fundo de troco, por exemplo 25 000" value={contado} onChange={(e) => setContado(e.target.value)} />
+            <span className="block text-sm text-muted">Conte o dinheiro antes de ver o esperado. Se não bater, a diferença fica registada para o gerente.</span>
+          </label>
           <textarea className="field" rows={2} maxLength={600} placeholder="Nota do dia (opcional)" aria-label="Nota do dia" value={nota} onChange={(e) => setNota(e.target.value)} />
           <Erro texto={a.erro} />
           <button type="submit" className="btn btn-strong w-full" disabled={a.ocupado}>{a.ocupado ? "A fechar…" : "Fechar o dia"}</button>

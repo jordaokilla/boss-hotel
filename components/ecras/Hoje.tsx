@@ -1,11 +1,11 @@
 "use client";
 import Link from "next/link";
-import { AlertTriangle, CloudOff, BedDouble, CalendarCheck, DoorOpen, LogIn, LogOut, Receipt, Sparkles, Wallet } from "lucide-react";
+import { AlertTriangle, CloudOff, BedDouble, CalendarCheck, DoorOpen, LogIn, LogOut, Receipt, ShieldCheck, Sparkles, Wallet } from "lucide-react";
 import { api } from "@/lib/api";
 import { CHAVES } from "@/lib/semRede";
 import { useLigacao } from "@/lib/sem-rede/react";
 import { data, hora, kz, plural } from "@/lib/formato";
-import type { AvisoSemRede, SaldoPorPagar } from "@/lib/tipos";
+import type { AvisoSemRede, Eu, SaldoPorPagar } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { AvisoCopia, Erro, ErroDeCarga, useAccao, useCarga } from "@/components/comum";
 
@@ -126,7 +126,20 @@ function FeitasSemInternet() {
 }
 
 /** O dia da recepção: chegadas, saídas, saldos por pagar, ocupação, quartos por limpar, pedidos online e o dinheiro do dia. */
-function Hoje() {
+/** Para o gerente: quantas operações estão por conferir (se falhar ou não houver, não aparece nada). */
+function PorConferir() {
+  const { dados } = useCarga(() => api.ocorrencias(), []);
+  const n = dados?.por_conferir ?? 0;
+  if (n === 0) return null;
+  return (
+    <Link href="/gestao?aba=conferir" className="card flex items-center justify-between gap-3 bg-accent-soft p-4 text-accent-text">
+      <span className="flex items-center gap-2 font-semibold"><ShieldCheck size={18} aria-hidden />{plural(n, "operação por conferir", "operações por conferir")}</span>
+      <span className="text-sm font-bold">Ver</span>
+    </Link>
+  );
+}
+
+function Hoje({ eu }: { eu: Eu }) {
   const { dados: p, erro, recarregar, copiaEm } = useCarga(() => api.painel(), [], CHAVES.painel);
   // Os quartos com problemas da verificação da limpeza (se falhar, o resto do ecrã continua).
   const problemas = useCarga(() => api.problemasAbertos(), [], CHAVES.problemas);
@@ -148,8 +161,10 @@ function Hoje() {
 
       <FeitasSemInternet />
 
+      {eu.papel === "gerente" && <PorConferir />}
+
       {p.pedidos_online > 0 && (
-        <Link href="/reservas?aba=online" className="card flex items-center justify-between gap-3 border-accent bg-accent-soft p-4 text-accent-text">
+        <Link href="/reservas?aba=online" className="card flex items-center justify-between gap-3 bg-accent-soft p-4 text-accent-text">
           <span className="font-semibold">{plural(p.pedidos_online, "pedido de reserva online por responder", "pedidos de reserva online por responder")}</span>
           <span className="text-sm font-bold">Ver</span>
         </Link>
@@ -229,5 +244,5 @@ function Hoje() {
 }
 
 export function PaginaHoje() {
-  return <Moldura papeis={["gerente", "recepcao"]}>{() => <Hoje />}</Moldura>;
+  return <Moldura papeis={["gerente", "recepcao"]}>{(eu) => <Hoje eu={eu} />}</Moldura>;
 }
