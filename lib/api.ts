@@ -4,6 +4,7 @@ import { marcarLigado, marcarSemRede } from "./sem-rede/ligacao";
 import type {
   Cliente, Conta, Epoca, Disponibilidade, DisponibilidadePublica, Eu, Fecho, FechoGuardado, Forma, Hospede, HotelPublico, Mapa,
   ItemVerificacao, EstadoItem, RespostaSemRede, CopiaReservas, AvisoSemRede, MembroEquipa, Origem, Painel, ProblemasAbertos, VerificacoesDoDia, Papel, SaldosPorPagar, PedidoFeito, ProdutoBoss, Quarto, QuartoLimpeza, Reserva, TipoQuarto, Limpeza, DocIdent,
+  AlertaHospede, AvaliacaoGuardada, DadosAvaliacao, NivelAlerta,
 } from "./tipos";
 
 export const SEM_LIGACAO = "Sem ligação ao servidor. Verifique a internet e tente de novo.";
@@ -160,6 +161,17 @@ export const api = {
   contaAnular: (linha: string, motivo: string) => rpc<Conta>("conta_anular", { p_linha: linha, p_motivo: motivo }),
   clientes: (texto?: string) => rpc<Cliente[]>("clientes", { p_texto: texto ?? null }),
   checkout: (reserva: string, p: { forma?: Forma | null; cliente_id?: string | null; a_credito?: boolean }) => rpc<Conta>("checkout", { p_reserva: reserva, p }),
+
+  // --- lista negra: avaliar hóspedes e avisar quando voltam (só gerente e recepção)
+  /** Os avisos para uma reserva, um hóspede ou os dados que se estão a escrever (nome, documento, telefone, email). */
+  hospedeAlertas: (p: { reserva?: string | null; hospede_id?: string | null; nome?: string | null; documento?: string | null; telefone?: string | null; email?: string | null }) =>
+    rpc<{ alertas: AlertaHospede[] }>("hospede_alertas", { p }).then((r) => r.alertas),
+  /** O nível mais grave de cada reserva de uma lista (só as que têm aviso). */
+  alertasReservas: (ids: string[]) => rpc<Record<string, NivelAlerta>>("alertas_reservas", { p_reservas: ids }),
+  hospedeAvaliar: (p: DadosAvaliacao) => rpc<{ id: string; alertas: AlertaHospede[] }>("hospede_alerta_registar", { p }),
+  /** Só o gerente. Devolve a lista das activas. */
+  hospedeAvaliacaoRetirar: (id: string, motivo: string) => rpc<AvaliacaoGuardada[]>("hospede_alerta_retirar", { p_alerta: id, p_motivo: motivo }),
+  listaNegra: (texto?: string | null, retirados = false) => rpc<AvaliacaoGuardada[]>("hospede_alertas_lista", { p_texto: texto ?? null, p_retirados: retirados }),
 
   // --- o dia
   /** A lista da limpeza com os problemas por resolver de cada quarto. */
