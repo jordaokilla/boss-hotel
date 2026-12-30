@@ -25,6 +25,7 @@ import { supabase } from "./supabase";
 import { prepararImpressaoSemRede } from "./imprimir";
 import { emitirSemInternet, marcarRecusada, prepararContingencia, registarPeriodo, type FacturaSemInternet } from "./contingencia";
 import type { EstadiaCopia } from "./contingenciaContas";
+import { pessoasDaCopia, precosDaCopia } from "./precoOcupacao";
 import { lerComCopia } from "./sem-rede/react";
 import type { Conta, CopiaReservas, Disponibilidade, Eu, EstadoItem, Forma, Limpeza, Painel, QuartoLimpeza, Reserva, RespostaSemRede } from "./tipos";
 
@@ -357,7 +358,9 @@ export function reservasPorEnviar(fila: Accao[] = filaActual()): Accao<ArgsReser
  * do grupo do seu quarto, ou, sem quarto, do grupo do tipo reservado. Num tipo com limite por noite, o limite menos as
  * suas reservas também conta.
  */
-export function disponibilidadeLocal(c: CopiaReservas, entrada: string, saida: string, provisorias: Accao<ArgsReserva>[]): Disponibilidade[] {
+export function disponibilidadeLocal(c: CopiaReservas, entrada: string, saida: string, provisorias: Accao<ArgsReserva>[],
+                                     adultos = 1, criancas = 0): Disponibilidade[] {
+  const k = pessoasDaCopia(c, adultos, criancas);
   const noitesLista: string[] = [];
   for (let d = entrada; d < saida; d = somaDias(d, 1)) noitesLista.push(d);
   const grupoDoTipo = new Map(c.tipos.map((t) => [t.tipo_id, t.usa_quartos_de ?? t.tipo_id]));
@@ -382,12 +385,11 @@ export function disponibilidadeLocal(c: CopiaReservas, entrada: string, saida: s
       return Math.min(noGrupo, limite - naNoite.filter((r) => r.tipo_reservado === t.tipo_id && r.tipo_id === grupo).length);
     }));
     const quartosLivres = quartosTipo.filter((q) => !reservas.some((r) => r.quarto_id === q.id && r.entrada < saida && entrada < r.saida));
-    // O preço de cada noite: o da época que a cobre (com a cópia), senão o de sempre. É uma estimativa: o BOSS fixa-o ao confirmar.
-    const precoNoite = (n: string) => c.epocas?.find((e) => e.tipo_id === t.tipo_id && e.de <= n && n <= e.ate)?.preco ?? t.preco_noite;
+    const { porNoite, precos } = precosDaCopia(c, t, noitesLista, k);
     return {
       tipo_id: t.tipo_id, nome: t.nome, capacidade: t.capacidade, ordem: t.ordem,
-      preco_noite: noitesLista.length ? precoNoite(noitesLista[0]) : t.preco_noite,
-      noites: noitesLista.length, total: noitesLista.reduce((soma, n) => soma + precoNoite(n), 0), livres: Math.max(livres, 0),
+      preco_noite: porNoite.length ? porNoite[0].preco : t.preco_noite, precos, pessoas: k,
+      noites: noitesLista.length, total: porNoite.reduce((soma, x) => soma + x.preco, 0), livres: Math.max(livres, 0),
       quartos_livres: quartosLivres.map((q) => ({ id: q.id, nome: q.nome, piso: q.piso })),
     };
   });
