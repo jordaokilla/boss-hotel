@@ -68,7 +68,7 @@ try {
   // 1. Gestão › Empresas: a lista e o detalhe
   if (!process.env.SO5) for (const [nome, opc] of [["e01-empresas-tel", {}], ["e02-empresas-pc-escuro", { largura: 1280, escuro: true }]]) {
     const ctx = await contexto(browser, opc); const page = await ctx.newPage();
-    await page.goto(`${BASE}/gestao?aba=empresas`); await page.getByText("Unitel Teste, SA").first().waitFor({ timeout: 15000 }); await espera(400);
+    await page.goto(`${BASE}/gestao?aba=empresas`); await page.getByText("Unitel Teste, SA").first().waitFor({ timeout: 15000 }).catch(async (e) => { await foto(page, "erro-1"); throw e; }); await espera(400);
     const t = await texto(page);
     if (nome === "e01-empresas-tel") {
       ok(/Passa o limite/.test(t) && /Perto do limite/.test(t) && /57 000/.test(t), "Empresas: a Unitel passa o limite e a Endiama está perto (57 000 de 70 000)", t);
@@ -145,6 +145,12 @@ try {
     ok(/Unitel Teste, SA/.test(t) && /Passa o limite de crédito/.test(t), "Nova reserva: o Paulo traz a Unitel e o aviso do limite", t);
     await page.getByText("Em nome de uma empresa (opcional)").scrollIntoViewIfNeeded();
     await foto(page, "e10-nova-reserva-tel");
+    // Mudar de hóspede tira a empresa que o anterior tinha trazido; voltar ao Paulo trá-la de novo.
+    await page.locator("form").getByRole("button", { name: "Mudar" }).first().click(); await espera(400);
+    const t2 = await page.locator("form").first().innerText();
+    ok(!/Passa o limite de crédito/.test(t2) && await page.getByLabel("Procurar empresa").isVisible(), "Nova reserva: ao mudar de hóspede, a empresa do Paulo sai");
+    await page.getByLabel("Procurar hóspede").fill("Paulo"); await page.getByRole("button", { name: /Paulo Neto/ }).click(); await espera(900);
+    ok(/Unitel Teste, SA/.test(await texto(page)), "Nova reserva: o Paulo volta a trazer a Unitel");
     await page.getByRole("button", { name: /^Reservar/ }).click(); await page.getByText("Empresa que paga").first().waitFor({ timeout: 15000 });
     ok(sql("select c.name from hotel.reservas r join public.billing_clients c on c.id = r.empresa_id join hotel.hospedes h on h.id = r.hospede_id where h.nome = 'Paulo Neto' order by r.numero desc limit 1").body === "Unitel Teste, SA", "Nova reserva: a reserva fica em nome da Unitel");
     await ctx.close();

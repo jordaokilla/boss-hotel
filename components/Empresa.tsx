@@ -6,14 +6,15 @@ import { kz } from "@/lib/formato";
 import type { Cliente, CreditoEmpresa, EstadoCredito } from "@/lib/tipos";
 
 /** Procurar um cliente do BOSS (nome ou NIF). Com `empresa`, só clientes com NIF (nunca o «Consumidor final»). */
-export function EscolherCliente({ valor, onMudar, empresa, id }: { valor: Cliente | null; onMudar: (c: Cliente | null) => void; empresa: boolean; id?: string }) {
+/** `empresa`: tira o «Consumidor final» (factura a crédito). `comNif`: só clientes com NIF (a empresa que paga a estadia). */
+export function EscolherCliente({ valor, onMudar, empresa, comNif = false, id }: { valor: Cliente | null; onMudar: (c: Cliente | null) => void; empresa: boolean; comNif?: boolean; id?: string }) {
   const [texto, setTexto] = useState("");
   const [lista, setLista] = useState<Cliente[]>([]);
   useEffect(() => {
     let vivo = true;
-    const t = setTimeout(() => api.clientes(texto).then((l) => vivo && setLista(l.filter((c) => !empresa || (!c.consumidor_final && !!c.nif)))).catch(() => {}), 250);
+    const t = setTimeout(() => api.clientes(texto).then((l) => vivo && setLista(l.filter((c) => (!empresa || !c.consumidor_final) && (!comNif || !!c.nif)))).catch(() => {}), 250);
     return () => { vivo = false; clearTimeout(t); };
-  }, [texto, empresa]);
+  }, [texto, empresa, comNif]);
   if (valor) {
     return (
       <div className="card flex items-center justify-between gap-3 p-3">
@@ -24,7 +25,7 @@ export function EscolherCliente({ valor, onMudar, empresa, id }: { valor: Client
   }
   return (
     <div className="space-y-1">
-      <input id={id} className="field" placeholder={empresa ? "Procurar empresa no BOSS (nome ou NIF)" : "Procurar cliente do BOSS (nome ou NIF)"} aria-label={empresa ? "Procurar empresa" : "Procurar cliente"} value={texto} onChange={(e) => setTexto(e.target.value)} />
+      <input id={id} className="field" placeholder={comNif ? "Procurar empresa no BOSS (nome ou NIF)" : "Procurar cliente do BOSS (nome ou NIF)"} aria-label={comNif ? "Procurar empresa" : "Procurar cliente"} value={texto} onChange={(e) => setTexto(e.target.value)} />
       <ul className="max-h-48 overflow-y-auto">
         {lista.map((c) => (
           <li key={c.id}>
@@ -34,9 +35,9 @@ export function EscolherCliente({ valor, onMudar, empresa, id }: { valor: Client
           </li>
         ))}
       </ul>
-      {empresa
+      {comNif
         ? <p className="hint">A empresa é um cliente do BOSS com NIF. Se ainda não existir, crie-a no BOSS, em Facturação › Clientes.</p>
-        : <p className="hint">Sem cliente escolhido, a factura vai para «Consumidor final».</p>}
+        : !empresa && <p className="hint">Sem cliente escolhido, a factura vai para «Consumidor final».</p>}
     </div>
   );
 }

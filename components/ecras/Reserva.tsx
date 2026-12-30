@@ -190,6 +190,13 @@ function FolhaCheckout({ c, empresa, onFeito }: { c: Conta; empresa: CreditoEmpr
   const [credito, setCredito] = useState(daEmpresa);
   const [forma, setForma] = useState<Forma | null>(null);
   const [cliente, setCliente] = useState<Cliente | null>(daEmpresa && empresa ? comoCliente(empresa) : null);
+  // A empresa pode chegar depois de a folha abrir: se ainda ninguém mexeu em «a crédito», passa a vir marcada para ela.
+  const [mexeu, setMexeu] = useState(false);
+  const [empresaVista, setEmpresaVista] = useState(empresa?.id ?? null);
+  if ((empresa?.id ?? null) !== empresaVista) {
+    setEmpresaVista(empresa?.id ?? null);
+    if (!mexeu) { setCredito(daEmpresa); setCliente(daEmpresa && empresa ? comoCliente(empresa) : null); }
+  }
   const a = useAccao();
   const s = c.se_sair_hoje;
   const cobrar = !credito && s.por_pagar > 0;
@@ -206,13 +213,13 @@ function FolhaCheckout({ c, empresa, onFeito }: { c: Conta; empresa: CreditoEmpr
         {s.devolver > 0 && <Linha nome="A devolver ao hóspede" valor={kz(s.devolver)} forte />}
       </div>
       <label className="flex items-start gap-3 text-[15px]">
-        <input type="checkbox" className="mt-1 h-5 w-5" checked={credito} onChange={(e) => { setCredito(e.target.checked); setCliente(e.target.checked && daEmpresa && empresa ? comoCliente(empresa) : null); }} />
+        <input type="checkbox" className="mt-1 h-5 w-5" checked={credito} onChange={(e) => { setMexeu(true); setCredito(e.target.checked); setCliente(e.target.checked && daEmpresa && empresa ? comoCliente(empresa) : null); }} />
         <span>Facturar a crédito <span className="block text-sm text-muted">{empresa ? `A estadia é da empresa ${empresa.nome}, que paga depois: sai uma Factura por pagar.` : "Uma empresa paga depois: sai uma Factura por pagar."}</span></span>
       </label>
       {!(comCaucao && c.caucao_cliente) && (
         <div>
           <span className="field-label">{credito ? "Empresa que paga" : "Factura em nome de"}</span>
-          <EscolherCliente valor={cliente} onMudar={setCliente} empresa={credito} />
+          <EscolherCliente valor={cliente} onMudar={(x) => { setMexeu(true); setCliente(x); }} empresa={credito} />
         </div>
       )}
       {comCaucao && c.caucao_cliente && <p className="text-sm text-muted">A factura vai para o mesmo cliente da caução.</p>}
@@ -244,7 +251,7 @@ function FolhaEmpresa({ c, empresa, onFeito }: { c: Conta; empresa: CreditoEmpre
       <p className="text-sm text-muted">
         A empresa paga esta estadia. No check-out a factura sai em nome dela e fica por pagar (a crédito). {c.hospede.nome} fica ligado a esta empresa e, da próxima vez, ela já aparece.
       </p>
-      <EscolherCliente valor={escolhida} onMudar={setEscolhida} empresa />
+      <EscolherCliente valor={escolhida} onMudar={setEscolhida} empresa comNif />
       {credito && <AvisoCredito c={credito} />}
       <Erro texto={a.erro} />
       <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado || !mudou}>

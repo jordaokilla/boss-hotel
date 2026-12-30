@@ -38,7 +38,7 @@ function FolhaNova({ onFeito }: { onFeito: () => void }) {
   const valor = lerKz(limite);
   return (
     <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); if (empresa && valor !== null && await a.fazer(() => api.empresaLimite(empresa.id, valor))) onFeito(); }}>
-      <EscolherCliente valor={empresa} onMudar={setEmpresa} empresa id="emp-procurar" />
+      <EscolherCliente valor={empresa} onMudar={setEmpresa} empresa comNif id="emp-procurar" />
       <CampoLimite id="emp-limite" valor={limite} onMudar={setLimite} />
       <Erro texto={a.erro} />
       <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado || !empresa || valor === null}>{a.ocupado ? "A guardar…" : "Guardar o limite"}</button>

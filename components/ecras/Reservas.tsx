@@ -80,14 +80,21 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
   const [origem, setOrigem] = useState<Origem>("balcao");
   const [nota, setNota] = useState("");
   const [combinado, setCombinado] = useState("");
-  const [empresa, setEmpresa] = useState<Cliente | null>(null);
+  // A empresa que paga: escolhida à mão (de = null) ou trazida pelo hóspede escolhido (de = id dele). A trazida por um
+  // hóspede deixa de valer quando se muda de hóspede, para a reserva de outra pessoa não ir para a empresa errada.
+  const [escolha, setEscolha] = useState<{ cliente: Cliente | null; de: string | null }>({ cliente: null, de: null });
+  const empresa = escolha.de === null || escolha.de === hospede?.id ? escolha.cliente : null;
+  const [semEmpresa, setSemEmpresa] = useState<{ reserva: Reserva; erro: string } | null>(null);
   const { ocupado, erro, fazer } = useAccao();
 
-  // O hóspede que já ficou em nome de uma empresa traz essa empresa (pode tirar-se).
+  // O hóspede que já ficou em nome de uma empresa traz essa empresa (pode tirar-se). Uma escolhida à mão fica.
   useEffect(() => {
     if (!hospede || semRede) return;
     let vivo = true;
-    api.hospedeEmpresa(hospede.id).then((e) => { if (vivo && e) setEmpresa((actual) => actual ?? comoCliente(e)); }).catch(() => {});
+    const de = hospede.id;
+    api.hospedeEmpresa(de).then((e) => {
+      if (vivo && e) setEscolha((a) => (a.cliente && a.de === null ? a : { cliente: comoCliente(e), de }));
+    }).catch(() => {});
     return () => { vivo = false; };
   }, [hospede, semRede]);
   const creditoEmpresa = useCreditoEmpresa(semRede ? null : empresa?.id ?? null);
@@ -139,6 +146,18 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
     );
   }
 
+  if (semEmpresa) {
+    return (
+      <div className="space-y-3" role="alert">
+        <p className="rounded-xl bg-danger-soft px-4 py-3 text-[15px] text-danger">
+          <span className="font-semibold">A reserva n.º {semEmpresa.reserva.numero} foi feita, mas a empresa {empresa?.nome ?? ""} não ficou nela.</span>{" "}
+          {semEmpresa.erro} Abra a reserva e ponha a empresa em «Em nome de uma empresa».
+        </p>
+        <button type="button" className="btn btn-primary w-full" onClick={() => onFeita(semEmpresa.reserva)}>Abrir a reserva</button>
+      </div>
+    );
+  }
+
   return (
     <form
       className="space-y-4"
@@ -161,14 +180,16 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
           else onGuardada?.(r.accao);
           return;
         }
+        let falhou: string | null = null;
         const r = await fazer(async () => {
           const feita = await api.reservaGuardar(p);
-          // A empresa que paga fica na reserva logo a seguir (e o hóspede ligado a ela).
-          // Se falhar, a reserva já está feita: abre-se na mesma e a empresa põe-se lá («Em nome de uma empresa»).
-          if (empresa) await api.reservaEmpresaDefinir(feita.id, empresa.id).catch(() => null);
+          // A empresa que paga fica na reserva logo a seguir (e o hóspede ligado a ela). Se falhar, a reserva já está
+          // feita: diz-se claramente que a empresa não ficou, para a recepção a pôr na reserva.
+          if (empresa) await api.reservaEmpresaDefinir(feita.id, empresa.id).catch((e: unknown) => { falhou = e instanceof Error ? e.message : String(e); });
           return feita;
         });
-        if (r) onFeita(r);
+        if (r && falhou) setSemEmpresa({ reserva: r, erro: falhou });
+        else if (r) onFeita(r);
       }}
     >
       {semRede && (
@@ -282,10 +303,15 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
       </fieldset>
       <AvisoHospede alertas={alertas} />
 
+      {semRede && empresa && (
+        <p className="rounded-xl border border-line bg-divider px-3.5 py-2.5 text-sm" role="status">
+          Sem internet, a empresa {empresa.nome} não fica nesta reserva. Quando a ligação voltar, ponha-a na reserva, em «Em nome de uma empresa».
+        </p>
+      )}
       {!semRede && (
         <div className="space-y-2">
           <span className="field-label">Em nome de uma empresa (opcional)</span>
-          <EscolherCliente valor={empresa} onMudar={setEmpresa} empresa />
+          <EscolherCliente valor={empresa} onMudar={(e) => setEscolha({ cliente: e, de: null })} empresa comNif />
           {creditoEmpresa && <AvisoCredito c={comEstaEstadia(creditoEmpresa, total)} comEsta={total > 0} />}
         </div>
       )}
