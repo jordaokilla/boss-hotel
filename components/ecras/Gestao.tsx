@@ -14,6 +14,7 @@ import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
 import { Erro, ErroDeCarga, LimpezaPill, useAccao, useCarga } from "@/components/comum";
 import { lerKz } from "@/components/Precos";
+import { RegraCancelamento } from "@/components/RegraCancelamento";
 import { FormAvaliar, MarcaAlerta } from "@/components/AlertaHospede";
 
 function DadosDoHotel({ eu }: { eu: Eu }) {
@@ -651,6 +652,7 @@ function Gestao({ eu }: { eu: Eu }) {
         <div className="space-y-4">
           {eu.demonstracao && <ReporDemonstracao />}
           <DadosDoHotel key={eu.hotel?.id} eu={eu} />
+          <RegraCancelamento />
         </div>
       )}
       {aba === "online" && <ReservaOnline eu={eu} />}

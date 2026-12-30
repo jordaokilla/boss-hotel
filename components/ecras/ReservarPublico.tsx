@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Mail, MapPin, Phone, Users } from "lucide-react";
 import { mensagem, publico } from "@/lib/api";
 import { data, kz, noites, plural, somaDias } from "@/lib/formato";
+import { textoRegra } from "@/lib/cancelamento";
 import type { DisponibilidadePublica, HotelPublico, PedidoFeito } from "@/lib/tipos";
 
 /** Dentro do website do hotel (iframe): diz à página de fora a altura, para o formulário não ter barra de deslocar. */
@@ -42,6 +43,7 @@ export function ReservarPublico() {
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [feito, setFeito] = useState<PedidoFeito | null>(null);
+  const [regra, setRegra] = useState<string | null>(null);
 
   useEffect(() => {
     publico.hotel(codigo)
@@ -50,6 +52,8 @@ export function ReservarPublico() {
         if (h) { setEntrada(h.hoje); setSaida(somaDias(h.hoje, 1)); }
       })
       .catch((e) => setErroHotel(mensagem(e)));
+    // A regra de cancelamento do hotel; sem ela (ou sem a função na base), a página fica como sempre.
+    publico.cancelamento(codigo).then((r) => setRegra(textoRegra(r))).catch(() => setRegra(null));
   }, [codigo]);
 
   const moldura = incorporado ? "p-3" : "mx-auto w-full max-w-xl px-4 py-8";
@@ -98,6 +102,7 @@ export function ReservarPublico() {
               {hotel.email && <a className="inline-flex items-center gap-1 underline" href={`mailto:${hotel.email}`}><Mail size={14} aria-hidden />{hotel.email}</a>}
             </p>
             <p className="text-sm text-muted">Check-in a partir das {hotel.hora_entrada} · check-out até às {hotel.hora_saida}</p>
+            {regra && <p className="text-sm text-muted">{regra}</p>}
           </header>
         )}
 
@@ -183,6 +188,7 @@ export function ReservarPublico() {
             {erro && <p className="rounded-xl bg-danger-soft px-4 py-3 text-sm font-medium text-danger" role="alert">{erro}</p>}
             <button type="submit" className="btn btn-primary w-full" disabled={ocupado}>{ocupado ? "A enviar…" : "Pedir a reserva"}</button>
             <p className="text-xs text-muted">O pedido fica por confirmar pelo hotel. Não paga nada agora.</p>
+            {regra && <p className="text-xs text-muted">{regra}</p>}
           </form>
         )}
         {erro && !escolhido && <p className="rounded-xl bg-danger-soft px-4 py-3 text-sm font-medium text-danger" role="alert">{erro}</p>}
