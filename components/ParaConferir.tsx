@@ -1,13 +1,14 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { BadgeCheck, Ban, BedDouble, CloudOff, CreditCard, LogOut, TrendingDown, Undo2, Wallet } from "lucide-react";
+import { BadgeCheck, Ban, BedDouble, CloudOff, CreditCard, LogOut, Percent, TrendingDown, Undo2, Wallet } from "lucide-react";
 import { api } from "@/lib/api";
 import { hora, kz } from "@/lib/formato";
 import type { Ocorrencia, TipoOcorrencia } from "@/lib/tipos";
 import { Erro, useAccao } from "@/components/comum";
 
 export const TIPO_OCORRENCIA: Record<TipoOcorrencia, { nome: string; Icone: typeof Ban }> = {
+  limite_desconto: { nome: "Desconto da recepção alterado", Icone: Percent },
   preco_abaixo: { nome: "Preço abaixo da tabela", Icone: TrendingDown },
   caucao_devolvida: { nome: "Caução devolvida", Icone: Undo2 },
   a_credito: { nome: "Check-out a crédito", Icone: CreditCard },
@@ -27,6 +28,7 @@ function quando(iso: string): string {
 function valor(o: Ocorrencia): string | null {
   if (o.valor === null || o.valor === undefined) return null;
   if (o.tipo === "saida_antecipada") return o.valor === 1 ? "1 noite" : `${o.valor} noites`;
+  if (o.tipo === "limite_desconto") return `${String(o.valor).replace(".", ",")} %`;
   if (o.tipo === "caixa_diferenca") return `${o.valor < 0 ? "−" : "+"} ${kz(Math.abs(o.valor))}`;
   return kz(o.valor);
 }

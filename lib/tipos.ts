@@ -387,7 +387,7 @@ export interface Fecho {
 }
 
 export type TipoOcorrencia =
-  | "preco_abaixo" | "caucao_devolvida" | "a_credito" | "saida_antecipada" | "conta_anulada" | "sem_internet" | "quarto_usado" | "caixa_diferenca";
+  | "limite_desconto" | "preco_abaixo" | "caucao_devolvida" | "a_credito" | "saida_antecipada" | "conta_anulada" | "sem_internet" | "quarto_usado" | "caixa_diferenca";
 
 /** Uma operação que o gerente confere (hotel.ocorrencias): quem fez, quando e quanto. */
 export interface Ocorrencia {

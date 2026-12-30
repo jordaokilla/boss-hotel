@@ -47,7 +47,12 @@ begin
               not exists (select 1 from hotel.hospedes where nome = 'Hóspede B') and _n('preco_abaixo') = 1);
   v := hotel.reserva_guardar(jsonb_build_object('reserva', r1, 'tipo_id', '00000000-0000-0000-0000-0000000000a1',
          'entrada', hoje + 10, 'saida', hoje + 13, 'nome', 'Hóspede A'));
-  perform _ok('alterar sem mexer no combinado: sem ocorrência nova', _n('preco_abaixo') = 1);
+  perform _ok('mais uma noite ao mesmo preço combinado: confere de novo, nova ocorrência com 3 noites',
+              _n('preco_abaixo') = 2 and (select max(valor) from hotel.ocorrencias where tipo = 'preco_abaixo') = 2040);
+  delete from hotel.ocorrencias where tipo = 'preco_abaixo' and valor = 2040;
+  v := hotel.reserva_guardar(jsonb_build_object('reserva', r1, 'tipo_id', '00000000-0000-0000-0000-0000000000a1',
+         'entrada', hoje + 10, 'saida', hoje + 12, 'nome', 'Hóspede A', 'nota', 'Chega tarde'));
+  perform _ok('alterar sem mexer no preço, quarto, datas ou pessoas: sem ocorrência nova', _n('preco_abaixo') = 1);
   v := hotel.reserva_guardar(jsonb_build_object('tipo_id', '00000000-0000-0000-0000-0000000000a1', 'entrada', hoje + 20,
          'saida', hoje + 21, 'nome', 'Hóspede C', 'preco_combinado', 15000));
   perform _ok('acima da tabela: sem ocorrência', _n('preco_abaixo') = 1);
@@ -61,7 +66,7 @@ begin
   v := hotel.reserva_guardar(jsonb_build_object('tipo_id', '00000000-0000-0000-0000-0000000000a1', 'entrada', hoje + 30,
          'saida', hoje + 31, 'nome', 'Hóspede D', 'preco_combinado', 10000));
   perform _ok('gerente: 27 % abaixo passa e fica para conferir', _n('preco_abaixo') = 2);
-  perform _ok('gerente: sem aviso no telemóvel', _avisos() = n0);
+  perform _ok('gerente da equipa: o aviso segue para o dono', _avisos() = n0 + 1);
   v := hotel.desconto_max_guardar(30);
   perform _ok('gerente muda o limite para 30 %', (v ->> 'desconto_max_recepcao')::numeric = 30);
   perform _quem('recepcao', 'f1');
@@ -216,7 +221,12 @@ begin
   -- 8. Fecho do dia
   perform _quem('recepcao', 'f1');
   v := hotel.fecho();
-  perform _ok('fecho: o que ficou para conferir hoje', jsonb_array_length(v -> 'para_conferir') = (select count(*) from hotel.ocorrencias), v ->> 'por_conferir_total');
+  perform _ok('fecho da recepção: sem a lista do que vai ser conferido',
+              jsonb_array_length(v -> 'para_conferir') = 0 and (v ->> 'por_conferir_total')::int = 0, v ->> 'por_conferir_total');
+  perform _quem('gerente', 'f2');
+  perform _ok('fecho do gerente: o que ficou para conferir hoje',
+              jsonb_array_length(hotel.fecho() -> 'para_conferir') = (select count(*) from hotel.ocorrencias));
+  perform _quem('recepcao', 'f1');
   perform _ok('fecho: numerário esperado = recebido − devolvido',
               (v ->> 'numerario_esperado')::numeric = (v -> 'dinheiro' ->> 'numerario')::numeric - (v -> 'dinheiro' ->> 'devolvido')::numeric,
               (v -> 'dinheiro')::text || ' ' || (v ->> 'numerario_esperado'));
