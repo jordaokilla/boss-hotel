@@ -40,6 +40,16 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   tipo dá o preço de hoje a todas, o check-out antecipado corta os troços. A conta e a factura têm uma linha de
   alojamento por troço, e o total da reserva (`_estadia_total`) é a soma dessas linhas, igual à factura. `reserva_guardar`
   sem a chave `preco_combinado` mantém o que a reserva tiver. Provas em `base-de-testes/tarifas/`.
+- Preço por ocupação (migração `20270740090000_hotel_preco_por_ocupacao.sql`): um tipo de quarto tem um preço por número
+  de pessoas (`hotel.tipo_ocupacao`, 2 até à capacidade; 1 pessoa é o preço do produto) e cada época o seu
+  (`hotel.epoca_ocupacao`; sem ele, preço da época + a diferença de fora). Contam os adultos, e as crianças só com
+  `definicoes.criancas_contam`; sem preço para uma ocupação vale o da mais alta preenchida abaixo. `hotel._estadia` recebe
+  `p_pessoas` e os troços levam `pessoas` quando o preço é de ocupação (a factura diz «· 2 pessoas», também no aparelho
+  sem internet, `lib/contingenciaContas.ts`). Mudar as pessoas só muda o preço quando muda a ocupação que manda
+  (`hotel._ocupacao`). `disponibilidade` recebe `p_adultos`/`p_criancas`. Gestão › Quartos (tabela em cada tipo e
+  «Juntar a…» para os tipos duplicados de antes, `hotel.tipo_juntar`: reservas por acontecer passam com o mesmo preço,
+  o tipo antigo fica desligado) e Gestão › Preços (épocas e «As crianças contam»). Provas: appbossao
+  `supabase/tests/hotel/20_provas_ocupacao.sql` e `base-de-testes/ocupacao/provas_navegador.mjs` (base dessas provas).
 - Multa por cancelamento tardio (migração `20270760090000_hotel_multa_cancelamento.sql`): cada hotel escolhe em
   Gestão › Hotel › Cancelamentos (`components/RegraCancelamento.tsx`) o prazo para cancelar sem custo (horas antes da
   hora do check-in do dia da chegada) e a parte da caução que fica como multa depois dele. A reserva guarda a regra do
@@ -53,6 +63,17 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   que for. Provas: appbossao `supabase/tests/hotel/20_provas_multa.sql` e `base-de-testes/multa/`.
 - A folha «Nova reserva» muda o endereço com `history.replaceState` (`mesmaPagina`) só enquanto se está em `/reservas`:
   ao abrir a reserva acabada de fazer, a folha fecha-se e não pode voltar a escrever `/reservas` por cima do endereço novo.
+- Fraudes da equipa (migração `20270702090000_hotel_cortar_fraudes.sql`): tudo o que pode esconder dinheiro fica em
+  `hotel.ocorrencias` («Para conferir»: preço combinado abaixo da tabela, caução devolvida, check-out a crédito ou
+  antecipado, lançamento anulado, factura sem internet que não bate com a conta, quarto usado sem hóspede, diferença na
+  caixa), com quem, quando e quanto. O gerente vê-as em Gestão › Para conferir, no Hoje e no fecho do dia, e confere
+  cada uma (`ocorrencia_conferir`; um gerente da equipa não confere as suas, o dono sim). As graves chegam por aviso
+  (`hotel.avisos`, tipo `ocorrencia`) aos gerentes e ao dono. A recepção só baixa o preço combinado até
+  `definicoes.desconto_max_recepcao` (10 % por omissão); só o gerente devolve a caução ao cancelar; a limpeza diz «Foi
+  usado sem hóspede» (`limpeza_uso`); o fecho pede o numerário contado (`fecho_fechar(p_dia, p_nota, p_contado)`).
+  `checkout`, `checkout_contingencia`, `conta_anular`, `estadia_saida`, `reserva_cancelar`, `reserva_guardar` e `fecho`
+  envolvem as anteriores (`_<nome>_base`): uma migração futura que faça `create or replace` de uma delas tem de mexer na
+  `_base` ou repetir o registo da ocorrência. Provas em `base-de-testes/fraudes/` (`repor.sh` e `provas_navegador.mjs`).
 - Empresas e limite de crédito (migração `20270762090000_hotel_empresas_credito.sql`): a empresa que paga uma estadia é
   um cliente do BOSS com NIF (`reservas.empresa_id`; nunca o «Consumidor final»), posta na nova reserva ou na reserva
   («Em nome de uma empresa», `reserva_empresa_definir`); o hóspede fica ligado a ela (`hospedes.empresa_id`) e a reserva

@@ -17,6 +17,7 @@ export function ResumoPrecos({ precos, comDatas = false }: { precos: TrocoPreco[
       {precos.map((p) => (
         <li key={p.de}>
           {plural(p.noites, "noite", "noites")} a {kz(p.preco)}
+          {p.pessoas ? ` · ${plural(p.pessoas, "pessoa", "pessoas")}` : ""}
           {p.combinado ? " · preço combinado" : p.epoca ? ` · ${p.epoca}` : ""}
           {comDatas && ` (${data(p.de)} a ${data(somar(p.de, p.noites))})`}
         </li>

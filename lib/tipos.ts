@@ -138,6 +138,8 @@ export interface TrocoPreco {
   /** Nome da época, ou nulo (preço de sempre ou combinado). */
   epoca: string | null;
   combinado: boolean;
+  /** Só quando o preço é de ocupação (2 ou mais pessoas com preço próprio). */
+  pessoas?: number;
 }
 
 /** Época de preços: período com o preço por noite (com IVA) de cada tipo. `ate` é a última noite. */
@@ -227,6 +229,16 @@ export interface Disponibilidade {
   total: number;
   livres: number;
   quartos_livres: { id: string; nome: string; piso: string | null }[];
+  /** As pessoas que contam para o preço (as que se pediram, ou as da reserva que se altera). */
+  pessoas?: number | null;
+}
+
+/** Preços por ocupação (Gestão): 1 pessoa é sempre o preço do produto; aqui só 2 ou mais. */
+export interface PrecoOcupacao { tipo_id: string; pessoas: number; preco: number }
+export interface Ocupacao {
+  criancas_contam: boolean;
+  tipos: PrecoOcupacao[];
+  epocas: (PrecoOcupacao & { epoca_id: string })[];
 }
 
 export interface Mapa {
@@ -408,7 +420,38 @@ export interface Fecho {
   ja_fechado: boolean;
   fechado?: boolean;
   nao_compareceram_n?: number;
+  /** Numerário que devia estar na caixa: recebido em numerário menos o devolvido (sem o fundo de troco). */
+  numerario_esperado?: number;
+  numerario_contado?: number | null;
+  diferenca?: number | null;
+  /** O que ficou para o gerente conferir neste dia (preços abaixo da tabela, cauções devolvidas, anulações…). */
+  para_conferir?: Ocorrencia[];
+  por_conferir_total?: number;
 }
+
+export type TipoOcorrencia =
+  | "limite_desconto" | "preco_abaixo" | "caucao_devolvida" | "a_credito" | "saida_antecipada" | "conta_anulada" | "sem_internet" | "quarto_usado" | "caixa_diferenca";
+
+/** Uma operação que o gerente confere (hotel.ocorrencias): quem fez, quando e quanto. */
+export interface Ocorrencia {
+  id: string;
+  tipo: TipoOcorrencia;
+  texto: string;
+  valor: number | null;
+  feito_em: string;
+  feito_por: string | null;
+  reserva_id: string | null;
+  reserva_numero: number | null;
+  hospede: string | null;
+  quarto: string | null;
+  conferido_em: string | null;
+  conferido_por: string | null;
+  nota: string | null;
+  /** Feita por quem está a ver e que não a pode conferir (um gerente da equipa não confere as suas; o dono sim). */
+  minha: boolean;
+}
+
+export interface Ocorrencias { desconto_max_recepcao: number; por_conferir: number; lista: Ocorrencia[] }
 
 export interface FechoGuardado { dia: string; resumo: Fecho & { nao_compareceram_n?: number }; nota: string | null; fechado_em: string; por: string | null }
 
@@ -482,9 +525,15 @@ export interface CopiaReservas {
   /** O aparelho que pode reservar sem internet; nulo = nenhum escolhido. `este`: é este aparelho. */
   aparelho: { nome: string; este: boolean; definido_em: string } | null;
   /** usa_quartos_de: o tipo cujos quartos este vende (quartos partilhados); limite_noite: só nesses tipos. */
-  tipos: { tipo_id: string; nome: string; capacidade: number; ordem: number; preco_noite: number; usa_quartos_de?: string | null; limite_noite?: number | null }[];
+  tipos: { tipo_id: string; nome: string; capacidade: number; ordem: number; preco_noite: number; usa_quartos_de?: string | null; limite_noite?: number | null;
+    /** Preço por ocupação (2, 3… pessoas, com IVA). Ausente nas cópias antigas. */
+    ocupacao?: { pessoas: number; preco: number }[] }[];
+  /** As crianças contam como pessoa para o preço. Ausente nas cópias antigas. */
+  criancas_contam?: boolean;
   /** Preços das épocas que ainda vêm (com IVA, por noite; `ate` é a última noite). Ausente nas cópias antigas. */
   epocas?: { tipo_id: string; de: string; ate: string; preco: number; nome: string }[];
+  /** Preços por ocupação dentro das épocas que ainda vêm. Ausente nas cópias antigas. */
+  epocas_ocupacao?: { tipo_id: string; de: string; ate: string; pessoas: number; preco: number; nome: string }[];
   quartos: { id: string; nome: string; piso: string | null; tipo_id: string }[];
   /** tipo_id: o grupo de quartos que a reserva gasta; tipo_reservado: o tipo vendido. */
   reservas: { id: string; quarto_id: string | null; tipo_id: string; tipo_reservado?: string; entrada: string; saida: string }[];
