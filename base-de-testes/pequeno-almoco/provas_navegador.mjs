@@ -140,7 +140,10 @@ try {
     // Produto desactivado depois de escolhido: o gerente guarda na mesma (desliga a cobrança).
     sql(`update public.billing_products set is_active = false where id = '00000000-0000-0000-0000-0000000005b3'`);
     await page.reload(); await page.getByText("Pequeno-almoço dos hóspedes").waitFor({ timeout: 15000 });
-    ok(/Este produto está desactivado/.test(await texto(page)) && await page.getByRole("button", { name: "Guardar" }).isDisabled(), "produto desactivado: aviso e não se guarda com cobrança");
+    ok(/Este produto está desactivado/.test(await texto(page)), "produto desactivado: o gerente vê o aviso");
+    await page.getByLabel("Ligar o pequeno-almoço").uncheck();
+    ok(await page.getByRole("button", { name: "Guardar" }).isEnabled(), "produto desactivado: ainda se pode guardar (por exemplo, desligar)");
+    await page.getByLabel("Ligar o pequeno-almoço").check();
     await page.getByRole("radio", { name: "Só registar" }).click();
     await page.getByRole("button", { name: "Guardar" }).click();
     await page.getByText("Guardado.").waitFor({ timeout: 8000 });

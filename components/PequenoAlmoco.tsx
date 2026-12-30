@@ -79,7 +79,8 @@ function Formulario({ d, onGuardada }: { d: DefinicoesPequenoAlmoco; onGuardada:
   const [ok, setOk] = useState(false);
   const a = useAccao();
   const mudar = <T,>(f: (v: T) => void) => (v: T) => { setOk(false); f(v); };
-  const valido = !!inicio && !!fim && fim > inicio && (!cobrar || (!!produto && produto.activo !== false));
+  // Um produto desactivado só trava quando é escolhido agora; o que já estava não impede guardar o resto (nem desligar).
+  const valido = !!inicio && !!fim && fim > inicio && (!cobrar || (!!produto && (produto.activo !== false || produto.id === d.produto?.id)));
 
   return (
     <form className="card max-w-xl space-y-4 p-5" onSubmit={async (e) => {
