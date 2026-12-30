@@ -55,6 +55,8 @@ async function contexto(browser, { papel = "gerente", escuro = false, largura = 
       case "reservas": return json(F.reservas);
       case "copia_reservas": return json(F.copia_reservas);
       case "envios_avisos": return json([]);
+      case "alertas_reservas": return json({});
+      case "cancelamento_previsto": return json(null);
       case "tipos": return json(F.tipos);
       case "quartos": return json(F.quartos);
       case "conta": { const c = F.conta(args.p_reserva); return json({ ...c, caucao: args.p_reserva === "r-6875" ? 50000 : c.caucao }); }

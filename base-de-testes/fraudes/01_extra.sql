@@ -1,5 +1,5 @@
 -- Peças da produção que a base local «ct» (contingencia/repor.sh) ainda não tinha, para provar a migração
--- 20270700090000_hotel_cortar_fraudes.sql. As funções são cópias das da produção a 27/12/2026; _papel lê t.papel.
+-- 20270702090000_hotel_cortar_fraudes.sql. As funções são cópias das da produção a 27/12/2026; _papel lê t.papel.
 alter table hotel.conta_linhas add column if not exists company_id uuid, add column if not exists hotel_id uuid,
   add column if not exists criado_por uuid, add column if not exists anulada_por uuid, add column if not exists anulada_em timestamptz,
   add column if not exists motivo text, add column if not exists origem_ref uuid;

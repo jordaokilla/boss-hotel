@@ -1,4 +1,4 @@
--- Provas da migração 20270700090000_hotel_cortar_fraudes.sql (base local «fr», ./repor.sh). Cada «ok»/«FALHOU» é uma prova.
+-- Provas da migração 20270702090000_hotel_cortar_fraudes.sql (base local «fr», ./repor.sh). Cada «ok»/«FALHOU» é uma prova.
 -- Pessoas: f1 recepção, f2 gerente da equipa, f3 outro gerente, f4 limpeza, f5 dono (is_owner_or_manager).
 select set_config('t.hoje', (now() at time zone 'Africa/Luanda')::date::text, false), set_config('t.papel', 'recepcao', false),
        set_config('t.hotel', '00000000-0000-0000-0000-000000000001', false), set_config('t.uid', '00000000-0000-0000-0000-0000000000f1', false),
