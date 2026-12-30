@@ -2,8 +2,9 @@
 import { supabase, supabasePublico } from "./supabase";
 import { marcarLigado, marcarSemRede } from "./sem-rede/ligacao";
 import type {
-  Cliente, Conta, CreditoEmpresa, EmpresaDetalhe, Epoca, Disponibilidade, DisponibilidadePublica, Eu, Fecho, FechoGuardado, Forma, Hospede, HotelPublico, Mapa,
+  CancelamentoPrevisto, RegraCancelamento, Cliente, Conta, CreditoEmpresa, EmpresaDetalhe, Epoca, Disponibilidade, DisponibilidadePublica, Eu, Fecho, FechoGuardado, Forma, Hospede, HotelPublico, Mapa,
   ItemVerificacao, EstadoItem, RespostaSemRede, CopiaReservas, AvisoSemRede, MembroEquipa, Origem, Painel, ProblemasAbertos, VerificacoesDoDia, Papel, SaldosPorPagar, PedidoFeito, ProdutoBoss, Quarto, QuartoLimpeza, Reserva, TipoQuarto, Limpeza, DocIdent,
+  AlertaHospede, AvaliacaoGuardada, DadosAvaliacao, NivelAlerta,
 } from "./tipos";
 
 export const SEM_LIGACAO = "Sem ligação ao servidor. Verifique a internet e tente de novo.";
@@ -136,9 +137,15 @@ export const api = {
   reservaQuarto: (reserva: string, quarto: string | null) => rpc<Reserva>("reserva_quarto", { p_reserva: reserva, p_quarto: quarto }),
   reservaConfirmar: (reserva: string, quarto?: string | null) => rpc<Reserva>("reserva_confirmar", { p_reserva: reserva, p_quarto: quarto ?? null }),
   reservaRecusar: (reserva: string, motivo?: string | null) => rpc<Reserva>("reserva_recusar", { p_reserva: reserva, p_motivo: motivo ?? null }),
-  /** Com caução, a base pede `caucao`: «devolver» ao hóspede ou «manter» para regularizar depois no BOSS. */
-  reservaCancelar: (reserva: string, motivo?: string | null, caucao?: "devolver" | "manter" | null) =>
+  /** Com caução, a base pede `caucao`: «devolver» ao hóspede, «manter» para regularizar depois no BOSS ou, fora do
+   *  prazo da regra de cancelamento, «multa» (fica a multa, devolve-se o resto). */
+  reservaCancelar: (reserva: string, motivo?: string | null, caucao?: "devolver" | "manter" | "multa" | null) =>
     rpc<Reserva>("reserva_cancelar", { p_reserva: reserva, p_motivo: motivo ?? null, p_caucao: caucao ?? null }),
+  cancelamentoPrevisto: (reserva: string) => rpc<CancelamentoPrevisto>("cancelamento_previsto", { p_reserva: reserva }),
+  cancelamentoRegra: () => rpc<RegraCancelamento>("cancelamento_regra"),
+  /** Horas e multa a null desligam a regra (as reservas já feitas mantêm a sua). */
+  cancelamentoRegraGuardar: (horas: number | null, multa: number | null) =>
+    rpc<RegraCancelamento>("cancelamento_regra_guardar", { p_horas: horas, p_multa: multa }),
   reservaNaoCompareceu: (reserva: string) => rpc<Reserva>("reserva_nao_compareceu", { p_reserva: reserva }),
   /** Uma reserva cancelada ou marcada como «não compareceu» volta a confirmada, se ainda houver lugar. */
   reservaRepor: (reserva: string) => rpc<Reserva>("reserva_repor", { p_reserva: reserva }),
@@ -161,7 +168,7 @@ export const api = {
   clientes: (texto?: string) => rpc<Cliente[]>("clientes", { p_texto: texto ?? null }),
   checkout: (reserva: string, p: { forma?: Forma | null; cliente_id?: string | null; a_credito?: boolean }) => rpc<Conta>("checkout", { p_reserva: reserva, p }),
 
-  // --- empresas que pagam a estadia e o limite de crédito (migração 20270761090000_hotel_empresas_credito.sql)
+  // --- empresas que pagam a estadia e o limite de crédito (migração 20270762090000_hotel_empresas_credito.sql)
   /** O crédito de uma empresa (o que deve + estadias em curso), contando com a reserva se vier. */
   empresaCredito: (cliente: string, reserva?: string | null) => rpc<CreditoEmpresa>("empresa_credito", { p_cliente: cliente, p_reserva: reserva ?? null }),
   /** A empresa que paga a reserva e o crédito dela com esta estadia (null sem empresa). */
@@ -173,6 +180,17 @@ export const api = {
   empresas: () => rpc<CreditoEmpresa[]>("empresas"),
   empresa: (cliente: string) => rpc<EmpresaDetalhe>("empresa", { p_cliente: cliente }),
   empresaLimite: (cliente: string, limite: number | null) => rpc<CreditoEmpresa>("empresa_limite", { p_cliente: cliente, p_limite: limite }),
+
+  // --- lista negra: avaliar hóspedes e avisar quando voltam (só gerente e recepção)
+  /** Os avisos para uma reserva, um hóspede ou os dados que se estão a escrever (nome, documento, telefone, email). */
+  hospedeAlertas: (p: { reserva?: string | null; hospede_id?: string | null; nome?: string | null; documento?: string | null; telefone?: string | null; email?: string | null }) =>
+    rpc<{ alertas: AlertaHospede[] }>("hospede_alertas", { p }).then((r) => r.alertas),
+  /** O nível mais grave de cada reserva de uma lista (só as que têm aviso). */
+  alertasReservas: (ids: string[]) => rpc<Record<string, NivelAlerta>>("alertas_reservas", { p_reservas: ids }),
+  hospedeAvaliar: (p: DadosAvaliacao) => rpc<{ id: string; alertas: AlertaHospede[] }>("hospede_alerta_registar", { p }),
+  /** Só o gerente. Devolve a lista das activas. */
+  hospedeAvaliacaoRetirar: (id: string, motivo: string) => rpc<AvaliacaoGuardada[]>("hospede_alerta_retirar", { p_alerta: id, p_motivo: motivo }),
+  listaNegra: (texto?: string | null, retirados = false) => rpc<AvaliacaoGuardada[]>("hospede_alertas_lista", { p_texto: texto ?? null, p_retirados: retirados }),
 
   // --- o dia
   /** A lista da limpeza com os problemas por resolver de cada quarto. */
@@ -220,6 +238,7 @@ export const api = {
 /** A reserva online, sem login (página do hotel ou formulário incorporado no website dele). */
 export const publico = {
   hotel: (codigo: string) => rpcPublico<HotelPublico | null>("publico_hotel", { p_codigo: codigo }),
+  cancelamento: (codigo: string) => rpcPublico<RegraCancelamento | null>("publico_cancelamento", { p_codigo: codigo }),
   disponibilidade: (codigo: string, entrada: string, saida: string, adultos: number, criancas: number) =>
     rpcPublico<DisponibilidadePublica>("publico_disponibilidade", { p_codigo: codigo, p_entrada: entrada, p_saida: saida, p_adultos: adultos, p_criancas: criancas }),
   reservar: (p: { codigo: string; tipo_id: string; entrada: string; saida: string; adultos: number; criancas: number; nome: string; telefone: string; email: string; nota?: string }) =>

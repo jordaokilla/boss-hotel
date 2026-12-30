@@ -8,18 +8,22 @@ import { CHAVES, aparelhoId, disponibilidadeLocal, reservarSemRede, reservasPorE
 import { useFila, useLigacao } from "@/lib/sem-rede/react";
 import type { Accao } from "@/lib/sem-rede/fila";
 import { ORIGEM, data, hora, hojeEmLuanda, kz, noites, plural, somaDias } from "@/lib/formato";
-import type { Cliente, Disponibilidade, Hospede, Origem, Reserva } from "@/lib/tipos";
+import type { Cliente, Disponibilidade, Hospede, NivelAlerta, Origem, Reserva } from "@/lib/tipos";
 import { AvisoCredito, EscolherCliente, comEstaEstadia, comoCliente, useCreditoEmpresa } from "@/components/Empresa";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
 import { AvisoCopia, Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
 import { CampoPrecoCombinado, ResumoPrecos, lerKz } from "@/components/Precos";
+import { AvisoHospede, MarcaAlerta, useAlertas, useAlertasReservas } from "@/components/AlertaHospede";
 
-export function LinhaReserva({ r }: { r: Reserva }) {
+export function LinhaReserva({ r, alerta }: { r: Reserva; alerta?: NivelAlerta | null }) {
   return (
     <Link href={`/reserva?r=${r.id}`} className="card flex items-center justify-between gap-3 p-3.5 hover:border-muted">
       <span className="min-w-0">
-        <span className="block truncate text-[15px] font-semibold">{r.hospede.nome}</span>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="truncate text-[15px] font-semibold">{r.hospede.nome}</span>
+          <MarcaAlerta nivel={alerta} />
+        </span>
         <span className="block truncate text-sm text-muted">
           n.º {r.numero} · {data(r.entrada)} a {data(r.saida)} · {r.tipo}{r.quarto ? ` · quarto ${r.quarto}` : ""}
         </span>
@@ -109,6 +113,9 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
     const t = setTimeout(() => api.hospedes(procura).then((h) => vivo && setEncontrados(h)).catch(() => {}), 250);
     return () => { vivo = false; clearTimeout(t); };
   }, [procura, semRede]);
+
+  // Lista negra: avisa enquanto se escolhe ou escreve o hóspede (só com internet).
+  const alertas = useAlertas(semRede ? null : hospede ? { hospede_id: hospede.id } : { nome, telefone, email });
 
   const escolhido = dispVista?.find((d) => d.tipo_id === tipo) ?? null;
   const pessoas = (Number(adultos) || 0) + (Number(criancas) || 0);
@@ -273,6 +280,7 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
           </>
         )}
       </fieldset>
+      <AvisoHospede alertas={alertas} />
 
       {!semRede && (
         <div className="space-y-2">
@@ -300,6 +308,7 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
 
 function PedidosOnline() {
   const { dados, erro, recarregar } = useCarga(() => api.pedidosOnline(), []);
+  const niveis = useAlertasReservas((dados ?? []).map((r) => r.id));
   const [recusar, setRecusar] = useState<Reserva | null>(null);
   const [motivo, setMotivo] = useState("");
   const accao = useAccao();
@@ -314,8 +323,9 @@ function PedidosOnline() {
           <li key={r.id} className="card space-y-3 p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="truncate text-[15px] font-semibold">{r.hospede.nome}</p>
+                <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"><span className="truncate text-[15px] font-semibold">{r.hospede.nome}</span><MarcaAlerta nivel={niveis[r.id]} /></p>
                 <p className="text-sm text-muted">n.º {r.numero} · pedido a {data(r.criado_em.slice(0, 10))}</p>
+                {niveis[r.id] && <Link href={`/reserva?r=${r.id}`} className="text-sm font-semibold underline">Ver o aviso antes de confirmar</Link>}
               </div>
               <span className="font-display font-bold tabular-nums">{kz(r.total)}</span>
             </div>
@@ -363,6 +373,7 @@ function Lista() {
     busca ? null : CHAVES.reservas,
   );
   const provisorias = reservasPorEnviar(useFila());
+  const niveis = useAlertasReservas((dados ?? []).map((r) => r.id));
   return (
     <div className="space-y-3">
       {provisorias.length > 0 && (
@@ -383,7 +394,7 @@ function Lista() {
       {erro && !dados ? <ErroDeCarga erro={erro} onTentar={recarregar} /> : !dados ? <Carregar /> : dados.length === 0 ? (
         <p className="text-sm text-muted">{busca ? "Nenhuma reserva encontrada." : "Não há reservas nos próximos 60 dias."}</p>
       ) : (
-        <ul className="space-y-2">{dados.map((r) => <li key={r.id}><LinhaReserva r={r} /></li>)}</ul>
+        <ul className="space-y-2">{dados.map((r) => <li key={r.id}><LinhaReserva r={r} alerta={niveis[r.id]} /></li>)}</ul>
       )}
     </div>
   );

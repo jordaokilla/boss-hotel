@@ -8,6 +8,7 @@ import { data, hora, kz, plural } from "@/lib/formato";
 import type { AvisoSemRede, SaldoPorPagar } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { AvisoCopia, Erro, ErroDeCarga, useAccao, useCarga } from "@/components/comum";
+import { MarcaAlerta, useAlertasReservas } from "@/components/AlertaHospede";
 
 function Numero({ icone, valor, nome, href }: { icone: React.ReactNode; valor: string | number; nome: string; href?: string }) {
   const corpo = (
@@ -131,6 +132,8 @@ function Hoje() {
   // Os quartos com problemas da verificação da limpeza (se falhar, o resto do ecrã continua).
   const problemas = useCarga(() => api.problemasAbertos(), [], CHAVES.problemas);
   const comProblemas = problemas.dados?.quartos ?? 0;
+  // Lista negra: quem chega hoje e foi mal avaliado (sem internet, nada).
+  const niveis = useAlertasReservas((p?.chegadas ?? []).map((c) => c.id));
   if (erro && !p) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
   if (!p) return <Carregar />;
   const dinheiro = p.dinheiro.numerario + p.dinheiro.multicaixa + p.dinheiro.transferencia;
@@ -179,7 +182,7 @@ function Hoje() {
               <li key={c.id}>
                 <Link href={`/reserva?r=${c.id}`} className="card flex items-center justify-between gap-3 p-3.5 hover:border-muted">
                   <span className="min-w-0">
-                    <span className="block truncate text-[15px] font-semibold">{c.hospede}</span>
+                    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"><span className="truncate text-[15px] font-semibold">{c.hospede}</span><MarcaAlerta nivel={niveis[c.id]} /></span>
                     <span className="block truncate text-sm text-muted">
                       {c.tipo} · {c.quarto ? `quarto ${c.quarto}` : "quarto por escolher"} · {plural(c.pessoas, "pessoa", "pessoas")} · até {data(c.saida)}
                       {c.caucao > 0 && ` · caução ${kz(c.caucao)}`}

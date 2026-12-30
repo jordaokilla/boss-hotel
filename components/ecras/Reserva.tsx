@@ -8,14 +8,16 @@ import { CHAVES, checkinSemRede, checkinsPorEnviar, facturaDaEstadia } from "@/l
 import { CheckoutSemRede, ImprimirSemInternet } from "@/components/CheckoutSemRede";
 import { useFila, useLigacao } from "@/lib/sem-rede/react";
 import { DOC_IDENT, DOCUMENTO, FORMA, ORIGEM, data, hojeEmLuanda, kz, noites, plural, quantidade, somaDias } from "@/lib/formato";
-import type { Cliente, Conta, CreditoEmpresa, DocIdent, Disponibilidade, Eu, Forma, ProdutoBoss } from "@/lib/tipos";
+import type { AlertaHospede, Cliente, Conta, CreditoEmpresa, DocIdent, Disponibilidade, Eu, Forma, ProdutoBoss, ResultadoCancelamento } from "@/lib/tipos";
 import { AvisoCredito, EscolherCliente, comEstaEstadia, comoCliente, useCreditoEmpresa } from "@/components/Empresa";
+import { CancelarReserva } from "@/components/CancelarReserva";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
 import { ImprimirDocumento } from "@/components/ImprimirDocumento";
 import { ImprimirOuEnviar } from "@/components/ImprimirOuEnviar";
 import { AvisoCopia, Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
 import { CampoPrecoCombinado, ResumoPrecos, lerKz } from "@/components/Precos";
+import { AvisoHospede, FormAvaliar, useAlertas } from "@/components/AlertaHospede";
 
 const FORMAS = (Object.keys(FORMA) as Forma[]).map((f) => ({ v: f, nome: FORMA[f] }));
 
@@ -85,6 +87,8 @@ function FolhaCheckin({ c, disp, semRede, onFeito }: { c: Conta; disp: Disponibi
   const [porLimpar, setPorLimpar] = useState<string | null>(null);
   const a = useAccao();
   const livres = quartosLivres(disp);
+  // O documento escrito agora pode ser de alguém da lista negra com outro nome ou outro telefone.
+  const doDocumento = useAlertas(!semRede && doc.trim().length >= 5 ? { reserva: c.id, documento: doc } : null).filter((x) => x.pelo.includes("documento"));
   const enviar = async (mesmo: boolean) => {
     setPorLimpar(null);
     if (semRede) {
@@ -133,6 +137,7 @@ function FolhaCheckin({ c, disp, semRede, onFeito }: { c: Conta; disp: Disponibi
         <div><label className="field-label" htmlFor="ci-nasc">Nascimento</label><input id="ci-nasc" type="date" className="field" value={nasc} onChange={(e) => setNasc(e.target.value)} /></div>
       </div>
       <div><label className="field-label" htmlFor="ci-morada">Morada (opcional)</label><input id="ci-morada" className="field" value={morada} onChange={(e) => setMorada(e.target.value)} maxLength={300} /></div>
+      <AvisoHospede alertas={doDocumento} />
       {porLimpar && (
         <div className="rounded-xl bg-accent-soft p-3 text-sm text-accent-text" role="alert">
           <p className="font-semibold">{porLimpar}</p>
@@ -389,10 +394,13 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
   const ligado = useLigacao();
   const fila = useFila();
   const [checkinGuardado, setCheckinGuardado] = useState(false);
-  const [folha, setFolha] = useState<null | "caucao" | "checkin" | "extra" | "checkout" | "cancelar" | "recusar" | "saida" | "quarto" | "alterar" | "empresa">(null);
+  const [folha, setFolha] = useState<null | "caucao" | "checkin" | "extra" | "checkout" | "cancelar" | "recusar" | "saida" | "quarto" | "alterar" | "empresa" | "avaliar">(null);
   const { empresa, setEmpresa, vista: empresaVista } = useEmpresaDaReserva(c, ligado);
+  const alertasDaReserva = useAlertas(c ? { reserva: id } : null);
+  const [alertasNovos, setAlertasNovos] = useState<AlertaHospede[] | null>(null);
+  const [avaliado, setAvaliado] = useState(false);
   const [motivo, setMotivo] = useState("");
-  const [comCaucao, setComCaucao] = useState(false);
+  const [cancelada, setCancelada] = useState<ResultadoCancelamento | null>(null);
   const [novaSaida, setNovaSaida] = useState("");
   const [novoQuarto, setNovoQuarto] = useState("");
   const [imprimir, setImprimir] = useState<{ invoiceId: string; numero: string; nome: string } | null>(null);
@@ -422,6 +430,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
           Check-in de {c.hospede.nome} guardado neste aparelho. Segue para o BOSS quando a internet voltar; se a reserva tiver mudado entretanto, aparece um aviso em Hoje.
         </p>
       )}
+      <AvisoHospede alertas={alertasNovos ?? alertasDaReserva} />
       <div className="card space-y-3 p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -479,6 +488,16 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
             {resultado.a_credito && ` Fica por pagar: ${kz(resultado.por_pagar)}.`}
           </p>
           {resultado.devolver > 0 && <p className="font-bold">Devolva {kz(resultado.devolver)} ao hóspede.</p>}
+        </div>
+      )}
+
+      {cancelada && c.estado === "cancelada" && (cancelada.multa > 0 || cancelada.devolvido > 0) && (
+        <div className="card space-y-1 border-success bg-success-soft p-5 text-success" role="status">
+          <p className="font-display text-lg font-bold">Reserva cancelada</p>
+          <p className="text-[15px]">
+            {cancelada.multa > 0 ? `Multa por cancelamento fora do prazo: ${kz(cancelada.multa)}${cancelada.factura_multa ? ` (Factura ${cancelada.factura_multa})` : ""}, paga com a caução.` : cancelada.dispensada ? "Multa dispensada pelo gerente." : ""}
+          </p>
+          {cancelada.devolvido > 0 && <p className="font-bold">Devolva {kz(cancelada.devolvido)} ao hóspede.</p>}
         </div>
       )}
 
@@ -544,7 +563,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
             {!semRede && <button type="button" className="btn btn-ghost" onClick={() => setFolha("alterar")}>Alterar a reserva</button>}
             <button type="button" className="btn btn-ghost" onClick={() => { setNovoQuarto(c.quarto_id ?? ""); setFolha("quarto"); }}>{c.quarto ? "Mudar o quarto" : "Escolher o quarto"}</button>
             <button type="button" className="btn btn-ghost" onClick={() => setFolha("caucao")}>Receber caução</button>
-            <button type="button" className="btn btn-ghost" onClick={() => { setMotivo(""); setComCaucao(false); setFolha("cancelar"); }}>Cancelar</button>
+            <button type="button" className="btn btn-ghost" onClick={() => { setCancelada(null); setFolha("cancelar"); }}>Cancelar</button>
             {c.entrada <= hoje && <button type="button" className="btn btn-ghost" disabled={a.ocupado} onClick={async () => { if (await a.fazer(() => api.reservaNaoCompareceu(c.id))) recarregar(); }}>Não compareceu</button>}
           </div>
         </div>
@@ -611,6 +630,18 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
         </section>
       )}
 
+      {!semRede && (
+        <section className="space-y-2 pt-1">
+          {avaliado && <p className="rounded-xl bg-success-soft px-4 py-3 text-sm font-medium text-success" role="status">Avaliação guardada. Se {c.hospede.nome} voltar, a recepção recebe o aviso.</p>}
+          <button type="button" className="btn btn-ghost btn-sm w-full" onClick={() => setFolha("avaliar")}>
+            {c.estado === "pendente" || c.estado === "confirmada" ? "Avisar sobre este hóspede (lista negra)" : "Avaliar o hóspede (lista negra)"}
+          </button>
+        </section>
+      )}
+
+      <Folha aberta={folha === "avaliar"} titulo="Avaliar o hóspede" onFechar={() => setFolha(null)}>
+        {folha === "avaliar" && <FormAvaliar reserva={c.id} nome={c.hospede.nome} onFeito={(l) => { setAlertasNovos(l); setAvaliado(true); setFolha(null); }} />}
+      </Folha>
       <Folha aberta={folha === "caucao"} titulo="Receber caução" onFechar={() => setFolha(null)}><FolhaCaucao c={c} onFeito={feito} /></Folha>
       <Folha aberta={folha === "checkin"} titulo="Check-in" onFechar={() => setFolha(null)}><FolhaCheckin c={c} disp={disp} semRede={semRede} onFeito={(r, guardado) => { feito(r); setCheckinGuardado(!!guardado); }} /></Folha>
       <Folha aberta={folha === "extra"} titulo="Lançar na conta" onFechar={() => setFolha(null)}><FolhaExtra c={c} onFeito={feito} /></Folha>
@@ -664,29 +695,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
         </form>
       </Folha>
       <Folha aberta={folha === "cancelar"} titulo="Cancelar a reserva" onFechar={() => setFolha(null)}>
-        <form className="space-y-3" onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            await api.reservaCancelar(c.id, motivo || null, null);
-            await actualizar();
-          } catch (err) {
-            if (err instanceof ErroBase && err.codigo === "P0003") setComCaucao(true);
-            else a.setErro(err instanceof Error ? err.message : String(err));
-          }
-        }}>
-          <textarea className="field" rows={2} maxLength={300} placeholder="Motivo (opcional)" aria-label="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
-          {comCaucao || c.caucao > 0 ? (
-            <div className="space-y-2">
-              <p className="text-sm">Esta reserva tem {kz(c.caucao)} de caução. O que faz com ela?</p>
-              <button type="button" className="btn btn-danger w-full" disabled={a.ocupado} onClick={async () => { if (await a.fazer(() => api.reservaCancelar(c.id, motivo || null, "devolver"))) await actualizar(); }}>Cancelar e devolver a caução</button>
-              <button type="button" className="btn btn-ghost w-full" disabled={a.ocupado} onClick={async () => { if (await a.fazer(() => api.reservaCancelar(c.id, motivo || null, "manter"))) await actualizar(); }}>Cancelar e manter a caução</button>
-              <p className="hint">Manter: a Factura de Adiantamento fica no BOSS, para a regularizar depois na Facturação.</p>
-            </div>
-          ) : (
-            <button type="submit" className="btn btn-danger w-full" disabled={a.ocupado}>Cancelar a reserva</button>
-          )}
-          <Erro texto={a.erro} />
-        </form>
+        {folha === "cancelar" && <CancelarReserva c={c} papel={eu.papel} onFeito={async (r) => { setCancelada(r.cancelamento ?? null); await actualizar(); }} />}
       </Folha>
       <Folha aberta={folha === "recusar"} titulo="Recusar o pedido" onFechar={() => setFolha(null)}>
         <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); if (await a.fazer(() => api.reservaRecusar(c.id, motivo))) await actualizar(); }}>

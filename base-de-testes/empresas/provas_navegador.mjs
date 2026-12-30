@@ -1,4 +1,4 @@
-// Prova no navegador das empresas e do limite de crédito (migração 20270761090000_hotel_empresas_credito.sql).
+// Prova no navegador das empresas e do limite de crédito (migração 20270762090000_hotel_empresas_credito.sql).
 // Todas as funções do hotel correm na base local «provas_hotel» (appbossao/supabase/tests/hotel/correr.sh + a semente
 // 10_semente_navegador.sql desta pasta). Só a sessão e o «eu» são simulados. Não toca em nenhuma base do Supabase.
 // Uso: PGHOST=/tmp PGPORT=5499 PGUSER=postgres; npm run build && npx next start -p 3100;

@@ -40,9 +40,20 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   tipo dá o preço de hoje a todas, o check-out antecipado corta os troços. A conta e a factura têm uma linha de
   alojamento por troço, e o total da reserva (`_estadia_total`) é a soma dessas linhas, igual à factura. `reserva_guardar`
   sem a chave `preco_combinado` mantém o que a reserva tiver. Provas em `base-de-testes/tarifas/`.
+- Multa por cancelamento tardio (migração `20270760090000_hotel_multa_cancelamento.sql`): cada hotel escolhe em
+  Gestão › Hotel › Cancelamentos (`components/RegraCancelamento.tsx`) o prazo para cancelar sem custo (horas antes da
+  hora do check-in do dia da chegada) e a parte da caução que fica como multa depois dele. A reserva guarda a regra do
+  dia em que foi feita (`reservas.cancelamento_horas/_multa`): as antigas ficam sem multa e mudar a regra não as muda.
+  A folha «Cancelar a reserva» (`components/CancelarReserva.tsx`) lê `cancelamento_previsto`; fora do prazo,
+  `reserva_cancelar` com `p_caucao = 'multa'` emite a Factura da multa, abate-a com NC sobre a caução (recibo com o
+  crédito) e devolve o resto. Devolver dinheiro é sempre do gerente (o resto depois da multa, ou tudo fora do prazo,
+  que dispensa a multa e fica quem e quando); a recepção pode ficar com a caução toda como multa ou mantê-la. Sem caução
+  não há multa. A página pública mostra a regra (`publico_cancelamento`, `lib/cancelamento.ts`). A lógica vive em
+  `hotel._reserva_cancelar_multa`: funciona por baixo do envoltório da correcção contra fraudes (#369), pela ordem
+  que for. Provas: appbossao `supabase/tests/hotel/20_provas_multa.sql` e `base-de-testes/multa/`.
 - A folha «Nova reserva» muda o endereço com `history.replaceState` (`mesmaPagina`) só enquanto se está em `/reservas`:
   ao abrir a reserva acabada de fazer, a folha fecha-se e não pode voltar a escrever `/reservas` por cima do endereço novo.
-- Empresas e limite de crédito (migração `20270761090000_hotel_empresas_credito.sql`): a empresa que paga uma estadia é
+- Empresas e limite de crédito (migração `20270762090000_hotel_empresas_credito.sql`): a empresa que paga uma estadia é
   um cliente do BOSS com NIF (`reservas.empresa_id`; nunca o «Consumidor final»), posta na nova reserva ou na reserva
   («Em nome de uma empresa», `reserva_empresa_definir`); o hóspede fica ligado a ela (`hospedes.empresa_id`) e a reserva
   seguinte já a propõe (`hospede_empresa`). No check-out, a crédito para essa empresa já vem marcado. O limite é do
@@ -64,6 +75,13 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   «Avariado»; Gestão › Verificação) por `hotel.limpeza_verificar`. Os problemas ficam por resolver até a recepção ou o
   gerente os marcarem como resolvidos (ou até uma verificação seguinte dizer «OK») e aparecem em `/verificacoes` e no
   ecrã Hoje. O relatório do dia é só do gerente.
+- Lista negra de hóspedes (migração `20270761090000_hotel_lista_negra.sql`, `components/AlertaHospede.tsx`): a recepção
+  ou o gerente avaliam um hóspede na reserva («Atenção» ou «Lista negra», motivos e o que aconteceu). Quando a mesma
+  pessoa volta a qualquer hotel da empresa, o BOSS avisa (nunca impede) pelo número do documento, pelo telefone (últimos
+  9 algarismos), pelo email ou, como aviso fraco, pelo mesmo nome completo: na nova reserva, na reserva, no check-in (o
+  BI escrito), em Hoje, nas Reservas e nos Pedidos online (`alertas_reservas`, sem os avisos só pelo nome). Só o gerente
+  vê a lista inteira, regista alguém sem reserva e retira (com motivo; fica guardada). A limpeza nunca vê nada. Os avisos
+  vêm de funções novas, chamadas ao lado das outras; sem internet não há avisos. Provas em `base-de-testes/lista-negra/`.
 - Português de Angola formal, com palavras simples.
 - As provas da base correm em `base-de-testes/provas_*.mjs`, contra a base de testes (`01c_facturacao_credito.sql`
   traz para lá as regras de recibos e notas de crédito da produção).
