@@ -438,3 +438,53 @@ export interface AvisoSemRede {
   hospede: string | null;
   telefone: string | null;
 }
+
+// --- lista negra de hóspedes (migração 20270761090000_hotel_lista_negra.sql)
+export type NivelAlerta = "atencao" | "lista_negra";
+export type MotivoAlerta = "danos" | "nao_pagou" | "comportamento" | "barulho" | "furto" | "fumar" | "outro";
+/** Por onde o BOSS reconheceu a pessoa. «nome» sozinho é um aviso fraco (forte = false). */
+export type PeloAlerta = "hospede" | "documento" | "telefone" | "email" | "nome";
+export interface AlertaHospede {
+  id: string;
+  nivel: NivelAlerta;
+  motivos: MotivoAlerta[];
+  nota: string;
+  nome: string;
+  criado_em: string;
+  criado_por: string | null;
+  /** O hotel da empresa onde a avaliação foi registada. */
+  hotel: string;
+  reserva_numero: number | null;
+  pelo: PeloAlerta[];
+  forte: boolean;
+}
+export interface AvaliacaoGuardada {
+  id: string;
+  nivel: NivelAlerta;
+  motivos: MotivoAlerta[];
+  nota: string;
+  nome: string;
+  documento: string | null;
+  telefone: string | null;
+  email: string | null;
+  hospede_id: string | null;
+  reserva_id: string | null;
+  reserva_numero: number | null;
+  hotel: string;
+  criado_em: string;
+  criado_por: string | null;
+  retirado_em: string | null;
+  retirado_motivo: string | null;
+  retirado_por: string | null;
+}
+/** Para registar: com a reserva (os dados vêm da ficha) ou à mão, só o gerente (nome e documento, telefone ou email). */
+export interface DadosAvaliacao {
+  reserva?: string | null;
+  nivel: NivelAlerta;
+  motivos: MotivoAlerta[];
+  nota: string;
+  nome?: string;
+  documento?: string;
+  telefone?: string;
+  email?: string;
+}

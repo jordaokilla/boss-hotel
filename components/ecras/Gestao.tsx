@@ -1,18 +1,20 @@
 "use client";
+import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
-import { useState } from "react";
-import { ChevronDown, ChevronUp, Copy, ExternalLink, Pencil, Plus } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ChevronDown, ChevronUp, Copy, ExternalLink, Pencil, Plus, Search } from "lucide-react";
 import { api } from "@/lib/api";
 import { aparelhoId } from "@/lib/semRede";
 import { enderecoPublico } from "@/lib/config";
 import { EQUIPA_NO_BOSS, ordemNaEquipa } from "@/lib/casas";
-import { PAPEL, data, hojeEmLuanda, kz, plural } from "@/lib/formato";
+import { MOTIVO_ALERTA, PAPEL, data, hojeEmLuanda, kz, plural } from "@/lib/formato";
 import { useSessao } from "@/lib/sessao";
-import type { Epoca, Eu, ItemVerificacao, Papel, ProdutoBoss, Quarto, TipoQuarto } from "@/lib/tipos";
+import type { AvaliacaoGuardada, Epoca, Eu, ItemVerificacao, Papel, ProdutoBoss, Quarto, TipoQuarto } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
 import { Erro, ErroDeCarga, LimpezaPill, useAccao, useCarga } from "@/components/comum";
 import { lerKz } from "@/components/Precos";
+import { FormAvaliar, MarcaAlerta } from "@/components/AlertaHospede";
 
 function DadosDoHotel({ eu }: { eu: Eu }) {
   const { recarregar } = useSessao();
@@ -553,7 +555,84 @@ function SemInternet() {
   );
 }
 
-const ABAS = { hotel: "Hotel", online: "Reserva online", quartos: "Quartos", precos: "Preços", verificacao: "Verificação", equipa: "Equipa", "sem-internet": "Sem internet" } as const;
+/** Os hóspedes avaliados com «Atenção» ou «Lista negra» em qualquer hotel da empresa. Só o gerente retira. */
+function ListaNegra() {
+  const [texto, setTexto] = useState("");
+  const [busca, setBusca] = useState("");
+  const [retirados, setRetirados] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setBusca(texto.trim()), 300); return () => clearTimeout(t); }, [texto]);
+  const { dados, erro, recarregar, setDados } = useCarga(() => api.listaNegra(busca || null, retirados), [busca, retirados]);
+  const [nova, setNova] = useState(false);
+  const [retirar, setRetirar] = useState<AvaliacaoGuardada | null>(null);
+  const [motivo, setMotivo] = useState("");
+  const a = useAccao();
+  return (
+    <div className="max-w-2xl space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-display text-lg font-bold">Lista negra{dados ? ` (${dados.filter((x) => !x.retirado_em).length})` : ""}</h2>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNova(true)}><Plus size={15} aria-hidden />Registar</button>
+      </div>
+      <p className="text-sm text-muted">
+        Hóspedes avaliados pela recepção ou pelo gerente, em qualquer hotel da empresa. Quando um deles volta, a recepção recebe um aviso
+        (pelo número do documento, pelo telefone, pelo email ou pelo nome), mas pode recebê-lo na mesma. Avalia-se na própria reserva.
+      </p>
+      <div className="relative">
+        <Search size={16} aria-hidden className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
+        <input className="field pl-9" placeholder="Procurar por nome, documento, telefone ou email" aria-label="Procurar na lista negra" value={texto} onChange={(e) => setTexto(e.target.value)} />
+      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" className="h-4 w-4" checked={retirados} onChange={(e) => setRetirados(e.target.checked)} />
+        Mostrar também as avaliações retiradas
+      </label>
+      {erro && !dados ? <ErroDeCarga erro={erro} onTentar={recarregar} /> : !dados ? <Carregar /> : dados.length === 0 ? (
+        <p className="text-sm text-muted">{busca ? "Ninguém encontrado." : "Ainda não há hóspedes avaliados."}</p>
+      ) : (
+        <ul className="space-y-2">
+          {dados.map((x) => (
+            <li key={x.id} className={`card space-y-2 p-4 ${x.retirado_em ? "opacity-70" : ""}`}>
+              <div className="flex items-start justify-between gap-3">
+                <span className="min-w-0">
+                  <span className="block truncate text-[15px] font-semibold">{x.nome}</span>
+                  <span className="block truncate text-sm text-muted">{[x.documento, x.telefone, x.email].filter(Boolean).join(" · ") || "Sem contactos"}</span>
+                </span>
+                {x.retirado_em ? <span className="pill shrink-0 bg-divider text-muted">Retirada</span> : <MarcaAlerta nivel={x.nivel} />}
+              </div>
+              <p className="text-[15px]">{x.nota}</p>
+              {x.motivos.length > 0 && <p className="flex flex-wrap gap-1">{x.motivos.map((m) => <span key={m} className="pill">{MOTIVO_ALERTA[m]}</span>)}</p>}
+              <p className="text-xs text-muted">
+                {x.criado_por ?? "Alguém da equipa"} a {data(x.criado_em.slice(0, 10), true)} · {x.hotel}{x.reserva_numero ? `, reserva n.º ${x.reserva_numero}` : ", registo à mão"}
+                {x.retirado_em && ` · retirada${x.retirado_por ? ` por ${x.retirado_por}` : ""} a ${data(x.retirado_em.slice(0, 10), true)}: ${x.retirado_motivo ?? ""}`}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {x.reserva_id && <Link href={`/reserva?r=${x.reserva_id}`} className="btn btn-ghost btn-sm">Ver a reserva</Link>}
+                {!x.retirado_em && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setMotivo(""); a.setErro(null); setRetirar(x); }}>Retirar</button>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Folha aberta={nova} titulo="Registar na lista negra" onFechar={() => setNova(false)}>
+        {nova && <FormAvaliar reserva={null} onFeito={() => { setNova(false); recarregar(); }} />}
+      </Folha>
+      <Folha aberta={retirar !== null} titulo="Retirar a avaliação" onFechar={() => setRetirar(null)}>
+        {retirar && (
+          <form className="space-y-3" onSubmit={async (e) => {
+            e.preventDefault();
+            const r = await a.fazer(() => api.hospedeAvaliacaoRetirar(retirar.id, motivo));
+            if (r) { setRetirar(null); if (retirados || busca) recarregar(); else setDados(r); }
+          }}>
+            <p className="text-sm text-muted">{retirar.nome} deixa de dar aviso. A avaliação fica guardada, com o motivo, nas retiradas.</p>
+            <textarea className="field" rows={2} maxLength={300} placeholder="Porque retira (por exemplo, pagou os danos)" aria-label="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} required />
+            <Erro texto={a.erro} />
+            <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado || motivo.trim().length < 3}>Retirar a avaliação</button>
+          </form>
+        )}
+      </Folha>
+    </div>
+  );
+}
+
+const ABAS = { hotel: "Hotel", online: "Reserva online", quartos: "Quartos", precos: "Preços", verificacao: "Verificação", "lista-negra": "Lista negra", equipa: "Equipa", "sem-internet": "Sem internet" } as const;
 type Aba = keyof typeof ABAS;
 
 function Gestao({ eu }: { eu: Eu }) {
@@ -578,6 +657,7 @@ function Gestao({ eu }: { eu: Eu }) {
       {aba === "quartos" && <Quartos />}
       {aba === "precos" && <Precos />}
       {aba === "verificacao" && <Verificacao />}
+      {aba === "lista-negra" && <ListaNegra />}
       {aba === "equipa" && <Equipa eu={eu} />}
       {aba === "sem-internet" && <SemInternet />}
     </div>
