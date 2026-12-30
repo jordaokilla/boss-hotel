@@ -603,3 +603,39 @@ export interface DadosAvaliacao {
   telefone?: string;
   email?: string;
 }
+
+/** Gestão › Pequeno-almoço (hotel.pequeno_almoco): o registo feito pelo restaurante. */
+export interface DefinicoesPequenoAlmoco {
+  ligado: boolean;
+  inicio: string;
+  fim: string;
+  criancas: boolean;
+  chegada: boolean;
+  cobrar: boolean;
+  produto: { id: string; nome: string; preco: number; activo?: boolean } | null;
+  /** Os restaurantes da empresa ligados a este hotel (onde aparece o separador). */
+  restaurantes: string[];
+  tipos: { id: string; nome: string; incluido: boolean }[];
+}
+
+/** O pequeno-almoço de uma reserva (hotel.reserva_pequeno_almoco). */
+export type PequenoAlmocoReserva =
+  | { ligado: false }
+  | { ligado: true; incluido: boolean; do_tipo: boolean | null; excepcao: boolean; pessoas: number; na_lista_hoje: boolean; hoje: number; dias: { dia: string; tomaram: number }[] };
+
+export interface RelatorioPequenoAlmoco {
+  dia: string;
+  esperados: number;
+  tomaram: number;
+  a_mais: number;
+  cobrados: number;
+  desfeitos: number;
+  excepcoes: {
+    quarto: string | null; tipo: "incluido" | "a_mais" | "sem_incluido"; cobrado: boolean; em: string; por: string;
+    autorizado_por: string | null; sem_internet: boolean; desfeito_em: string | null; desfeito_por: string | null; motivo: string | null;
+    /** Estava incluído só por uma excepção posta na reserva (e por quem). */
+    por_excepcao?: boolean; excepcao_por?: string | null;
+  }[];
+  /** As excepções mudadas neste dia: quem incluiu ou tirou o pequeno-almoço de uma reserva (incluido nulo = como o tipo). */
+  mudancas?: { quarto: string | null; hospede: string | null; incluido: boolean | null; por: string; em: string }[];
+}

@@ -2,6 +2,7 @@
 import { supabase, supabasePublico } from "./supabase";
 import { marcarLigado, marcarSemRede } from "./sem-rede/ligacao";
 import type {
+  DefinicoesPequenoAlmoco, PequenoAlmocoReserva, RelatorioPequenoAlmoco,
   CancelamentoPrevisto, RegraCancelamento, Cliente, Conta, CreditoEmpresa, EmpresaDetalhe, Epoca, Disponibilidade, DisponibilidadePublica, Eu, Fecho, FechoGuardado, Forma, Hospede, HotelPublico, Mapa, Ocupacao,
   ItemVerificacao, EstadoItem, RespostaSemRede, CopiaReservas, AvisoSemRede, MembroEquipa, Ocorrencia, Ocorrencias, Origem, Painel, ProblemasAbertos, VerificacoesDoDia, Papel, SaldosPorPagar, PedidoFeito, ProdutoBoss, Quarto, QuartoLimpeza, Reserva, TipoQuarto, Limpeza, DocIdent,
   AlertaHospede, AvaliacaoGuardada, DadosAvaliacao, NivelAlerta,
@@ -100,6 +101,15 @@ export interface DadosFicha {
  * Nenhuma tabela se lê directamente.
  */
 export const api = {
+  // --- pequeno-almoço dos hóspedes (o restaurante pica; o hotel liga, escolhe e vê o relatório)
+  pequenoAlmoco: () => rpc<DefinicoesPequenoAlmoco>("pequeno_almoco"),
+  pequenoAlmocoGuardar: (p: Partial<Omit<DefinicoesPequenoAlmoco, "produto" | "restaurantes" | "tipos">> & { produto_id?: string | null; tipos?: { id: string; incluido: boolean }[] }) =>
+    rpc<DefinicoesPequenoAlmoco>("pequeno_almoco_guardar", { p }),
+  pequenoAlmocoRelatorio: (dia?: string | null) => rpc<RelatorioPequenoAlmoco>("pequeno_almoco_relatorio", { p_dia: dia ?? null }),
+  reservaPequenoAlmoco: (reserva: string) => rpc<PequenoAlmocoReserva>("reserva_pequeno_almoco", { p_reserva: reserva }),
+  /** `incluido` nulo: volta ao que o tipo de quarto diz. */
+  reservaPequenoAlmocoDefinir: (reserva: string, incluido: boolean | null) =>
+    rpc<PequenoAlmocoReserva>("reserva_pequeno_almoco_definir", { p_reserva: reserva, p_incluido: incluido }),
   // --- o hotel
   eu: () => rpc<Eu | null>("eu"),
   activar: (nome: string) => rpc<Eu>("activar", { p_nome: nome }),
