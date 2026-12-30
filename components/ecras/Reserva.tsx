@@ -2,19 +2,22 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, CloudOff, Mail, Phone, Plus, Printer, Trash2 } from "lucide-react";
+import { ArrowLeft, Building2, CloudOff, Mail, Phone, Plus, Printer, Trash2 } from "lucide-react";
 import { ErroBase, api } from "@/lib/api";
 import { CHAVES, checkinSemRede, checkinsPorEnviar, facturaDaEstadia } from "@/lib/semRede";
 import { CheckoutSemRede, ImprimirSemInternet } from "@/components/CheckoutSemRede";
 import { useFila, useLigacao } from "@/lib/sem-rede/react";
 import { DOC_IDENT, DOCUMENTO, FORMA, ORIGEM, data, hojeEmLuanda, kz, noites, plural, quantidade, somaDias } from "@/lib/formato";
-import type { Cliente, Conta, DocIdent, Disponibilidade, Eu, Forma, ProdutoBoss } from "@/lib/tipos";
+import type { AlertaHospede, Cliente, Conta, CreditoEmpresa, DocIdent, Disponibilidade, Eu, Forma, ProdutoBoss, ResultadoCancelamento } from "@/lib/tipos";
+import { AvisoCredito, EscolherCliente, comEstaEstadia, comoCliente, useCreditoEmpresa } from "@/components/Empresa";
+import { CancelarReserva } from "@/components/CancelarReserva";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
 import { ImprimirDocumento } from "@/components/ImprimirDocumento";
 import { ImprimirOuEnviar } from "@/components/ImprimirOuEnviar";
 import { AvisoCopia, Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
 import { CampoPrecoCombinado, ResumoPrecos, lerKz } from "@/components/Precos";
+import { AvisoHospede, FormAvaliar, useAlertas } from "@/components/AlertaHospede";
 
 const FORMAS = (Object.keys(FORMA) as Forma[]).map((f) => ({ v: f, nome: FORMA[f] }));
 
@@ -45,39 +48,6 @@ function useQuartosLivres(c: Conta | null) {
     return () => { vivo = false; };
   }, [c]);
   return disp;
-}
-
-function EscolherCliente({ valor, onMudar, empresa }: { valor: Cliente | null; onMudar: (c: Cliente | null) => void; empresa: boolean }) {
-  const [texto, setTexto] = useState("");
-  const [lista, setLista] = useState<Cliente[]>([]);
-  useEffect(() => {
-    let vivo = true;
-    const t = setTimeout(() => api.clientes(texto).then((l) => vivo && setLista(l.filter((c) => !empresa || !c.consumidor_final))).catch(() => {}), 250);
-    return () => { vivo = false; clearTimeout(t); };
-  }, [texto, empresa]);
-  if (valor) {
-    return (
-      <div className="card flex items-center justify-between gap-3 p-3">
-        <span className="min-w-0"><span className="block truncate font-semibold">{valor.nome}</span>{valor.nif && <span className="text-sm text-muted">NIF {valor.nif}</span>}</span>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => onMudar(null)}>Mudar</button>
-      </div>
-    );
-  }
-  return (
-    <div className="space-y-1">
-      <input className="field" placeholder="Procurar cliente do BOSS (nome ou NIF)" aria-label="Procurar cliente" value={texto} onChange={(e) => setTexto(e.target.value)} />
-      <ul className="max-h-48 overflow-y-auto">
-        {lista.map((c) => (
-          <li key={c.id}>
-            <button type="button" className="w-full rounded-lg px-3 py-2 text-left hover:bg-divider" onClick={() => onMudar(c)}>
-              <span className="font-semibold">{c.nome}</span> {c.nif && <span className="text-sm text-muted">NIF {c.nif}</span>}
-            </button>
-          </li>
-        ))}
-      </ul>
-      {!empresa && <p className="hint">Sem cliente escolhido, a factura vai para «Consumidor final».</p>}
-    </div>
-  );
 }
 
 function FolhaCaucao({ c, onFeito }: { c: Conta; onFeito: (c: Conta) => void }) {
@@ -117,6 +87,8 @@ function FolhaCheckin({ c, disp, semRede, onFeito }: { c: Conta; disp: Disponibi
   const [porLimpar, setPorLimpar] = useState<string | null>(null);
   const a = useAccao();
   const livres = quartosLivres(disp);
+  // O documento escrito agora pode ser de alguém da lista negra com outro nome ou outro telefone.
+  const doDocumento = useAlertas(!semRede && doc.trim().length >= 5 ? { reserva: c.id, documento: doc } : null).filter((x) => x.pelo.includes("documento"));
   const enviar = async (mesmo: boolean) => {
     setPorLimpar(null);
     if (semRede) {
@@ -165,6 +137,7 @@ function FolhaCheckin({ c, disp, semRede, onFeito }: { c: Conta; disp: Disponibi
         <div><label className="field-label" htmlFor="ci-nasc">Nascimento</label><input id="ci-nasc" type="date" className="field" value={nasc} onChange={(e) => setNasc(e.target.value)} /></div>
       </div>
       <div><label className="field-label" htmlFor="ci-morada">Morada (opcional)</label><input id="ci-morada" className="field" value={morada} onChange={(e) => setMorada(e.target.value)} maxLength={300} /></div>
+      <AvisoHospede alertas={doDocumento} />
       {porLimpar && (
         <div className="rounded-xl bg-accent-soft p-3 text-sm text-accent-text" role="alert">
           <p className="font-semibold">{porLimpar}</p>
@@ -210,14 +183,27 @@ function FolhaExtra({ c, onFeito }: { c: Conta; onFeito: (c: Conta) => void }) {
   );
 }
 
-function FolhaCheckout({ c, onFeito }: { c: Conta; onFeito: (c: Conta) => void }) {
-  const [credito, setCredito] = useState(false);
+function FolhaCheckout({ c, empresa, onFeito }: { c: Conta; empresa: CreditoEmpresa | null; onFeito: (c: Conta) => void }) {
+  const comCaucao = c.caucao > 0;
+  // Com a empresa da reserva, o check-out já vem a crédito para ela (a não ser que a caução seja de outro cliente).
+  const daEmpresa = !!empresa && !(comCaucao && c.caucao_cliente && c.caucao_cliente !== empresa.id);
+  const [credito, setCredito] = useState(daEmpresa);
   const [forma, setForma] = useState<Forma | null>(null);
-  const [cliente, setCliente] = useState<Cliente | null>(null);
+  const [cliente, setCliente] = useState<Cliente | null>(daEmpresa && empresa ? comoCliente(empresa) : null);
+  // A empresa pode chegar depois de a folha abrir: se ainda ninguém mexeu em «a crédito», passa a vir marcada para ela.
+  const [mexeu, setMexeu] = useState(false);
+  const [empresaVista, setEmpresaVista] = useState(empresa?.id ?? null);
+  if ((empresa?.id ?? null) !== empresaVista) {
+    setEmpresaVista(empresa?.id ?? null);
+    if (!mexeu) { setCredito(daEmpresa); setCliente(daEmpresa && empresa ? comoCliente(empresa) : null); }
+  }
   const a = useAccao();
   const s = c.se_sair_hoje;
   const cobrar = !credito && s.por_pagar > 0;
-  const comCaucao = c.caucao > 0;
+  const clienteFactura = comCaucao && c.caucao_cliente ? c.caucao_cliente : cliente?.id ?? null;
+  // A crédito: o que a empresa já deve mais o que esta estadia deixa por pagar (aviso, nunca bloqueio).
+  const creditoCliente = useCreditoEmpresa(credito ? clienteFactura : null, c.id);
+  const aviso = creditoCliente ? comEstaEstadia(creditoCliente, Math.max(s.total - c.caucao, 0)) : null;
   return (
     <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); const r = await a.fazer(() => api.checkout(c.id, { forma: cobrar ? forma : null, cliente_id: cliente?.id ?? null, a_credito: credito })); if (r) onFeito(r); }}>
       <div className="divide-y divide-line">
@@ -227,22 +213,50 @@ function FolhaCheckout({ c, onFeito }: { c: Conta; onFeito: (c: Conta) => void }
         {s.devolver > 0 && <Linha nome="A devolver ao hóspede" valor={kz(s.devolver)} forte />}
       </div>
       <label className="flex items-start gap-3 text-[15px]">
-        <input type="checkbox" className="mt-1 h-5 w-5" checked={credito} onChange={(e) => { setCredito(e.target.checked); setCliente(null); }} />
-        <span>Facturar a crédito <span className="block text-sm text-muted">Uma empresa paga depois: sai uma Factura por pagar.</span></span>
+        <input type="checkbox" className="mt-1 h-5 w-5" checked={credito} onChange={(e) => { setMexeu(true); setCredito(e.target.checked); setCliente(e.target.checked && daEmpresa && empresa ? comoCliente(empresa) : null); }} />
+        <span>Facturar a crédito <span className="block text-sm text-muted">{empresa ? `A estadia é da empresa ${empresa.nome}, que paga depois: sai uma Factura por pagar.` : "Uma empresa paga depois: sai uma Factura por pagar."}</span></span>
       </label>
       {!(comCaucao && c.caucao_cliente) && (
         <div>
           <span className="field-label">{credito ? "Empresa que paga" : "Factura em nome de"}</span>
-          <EscolherCliente valor={cliente} onMudar={setCliente} empresa={credito} />
+          <EscolherCliente valor={cliente} onMudar={(x) => { setMexeu(true); setCliente(x); }} empresa={credito} />
         </div>
       )}
       {comCaucao && c.caucao_cliente && <p className="text-sm text-muted">A factura vai para o mesmo cliente da caução.</p>}
+      {aviso && aviso.limite != null && <AvisoCredito c={aviso} />}
       {cobrar && <div><span className="field-label">Como pagou</span><Escolha nome="Como pagou" valor={forma} onMudar={setForma} opcoes={FORMAS} /></div>}
       <p className="text-xs text-muted">
         {comCaucao || credito ? "Sai uma Factura" + (comCaucao ? ", uma Nota de Crédito que abate a caução" : "") + (cobrar || comCaucao ? " e um Recibo" : "") + "." : "Sai uma Factura-Recibo."} O quarto fica por limpar.
       </p>
       <Erro texto={a.erro} />
-      <button type="submit" className="btn btn-strong w-full" disabled={a.ocupado || (cobrar && !forma) || (credito && !cliente && !c.caucao_cliente)}>{a.ocupado ? "A emitir…" : "Fazer o check-out"}</button>
+      <button type="submit" className="btn btn-strong w-full" disabled={a.ocupado || (cobrar && !forma) || (credito && !cliente && !c.caucao_cliente)}>
+        {a.ocupado ? "A emitir…" : aviso?.estado === "passa" ? "Fazer o check-out na mesma" : "Fazer o check-out"}
+      </button>
+    </form>
+  );
+}
+
+/** Pôr, mudar ou tirar a empresa que paga a estadia. O hóspede fica ligado a ela para a próxima vez. */
+function FolhaEmpresa({ c, empresa, onFeito }: { c: Conta; empresa: CreditoEmpresa | null; onFeito: (e: CreditoEmpresa | null) => void }) {
+  const [escolhida, setEscolhida] = useState<Cliente | null>(empresa ? comoCliente(empresa) : null);
+  const a = useAccao();
+  const credito = useCreditoEmpresa(escolhida?.id ?? null, c.id, empresa);
+  const mudou = (escolhida?.id ?? null) !== (empresa?.id ?? null);
+  return (
+    <form className="space-y-4" onSubmit={async (e) => {
+      e.preventDefault();
+      const r = await a.fazer(async () => ({ v: await api.reservaEmpresaDefinir(c.id, escolhida?.id ?? null) }));
+      if (r) onFeito(r.v);
+    }}>
+      <p className="text-sm text-muted">
+        A empresa paga esta estadia. No check-out a factura sai em nome dela e fica por pagar (a crédito). {c.hospede.nome} fica ligado a esta empresa e, da próxima vez, ela já aparece.
+      </p>
+      <EscolherCliente valor={escolhida} onMudar={setEscolhida} empresa comNif />
+      {credito && <AvisoCredito c={credito} />}
+      <Erro texto={a.erro} />
+      <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado || !mudou}>
+        {a.ocupado ? "A guardar…" : escolhida ? (credito?.estado === "passa" ? "Guardar na mesma" : "Guardar") : "Tirar a empresa da reserva"}
+      </button>
     </form>
   );
 }
@@ -368,15 +382,33 @@ function FolhaAlterar({ c, onFeito }: { c: Conta; onFeito: () => void }) {
   );
 }
 
+/** A empresa que paga a reserva e o crédito dela (só com internet; null sem empresa). */
+function useEmpresaDaReserva(c: Conta | null, ligado: boolean) {
+  const [empresa, setEmpresa] = useState<CreditoEmpresa | null>(null);
+  const [vista, setVista] = useState(false);
+  const id = c?.id, estado = c?.estado, conta = c?.se_sair_hoje?.total, caucao = c?.caucao;
+  useEffect(() => {
+    if (!id || !ligado) return;
+    let vivo = true;
+    api.reservaEmpresa(id).then((r) => { if (vivo) { setEmpresa(r); setVista(true); } }).catch(() => {});
+    return () => { vivo = false; };
+  }, [id, estado, conta, caucao, ligado]);
+  return { empresa, setEmpresa, vista };
+}
+
 function Reserva({ eu, id }: { eu: Eu; id: string }) {
   const { dados: c, erro, recarregar, copiaEm, setDados } = useCarga(() => api.conta(id), [id], CHAVES.conta(id));
   const disp = useQuartosLivres(c);
   const ligado = useLigacao();
   const fila = useFila();
   const [checkinGuardado, setCheckinGuardado] = useState(false);
-  const [folha, setFolha] = useState<null | "caucao" | "checkin" | "extra" | "checkout" | "cancelar" | "recusar" | "saida" | "quarto" | "alterar">(null);
+  const [folha, setFolha] = useState<null | "caucao" | "checkin" | "extra" | "checkout" | "cancelar" | "recusar" | "saida" | "quarto" | "alterar" | "empresa" | "avaliar">(null);
+  const { empresa, setEmpresa, vista: empresaVista } = useEmpresaDaReserva(c, ligado);
+  const alertasDaReserva = useAlertas(c ? { reserva: id } : null);
+  const [alertasNovos, setAlertasNovos] = useState<AlertaHospede[] | null>(null);
+  const [avaliado, setAvaliado] = useState(false);
   const [motivo, setMotivo] = useState("");
-  const [comCaucao, setComCaucao] = useState(false);
+  const [cancelada, setCancelada] = useState<ResultadoCancelamento | null>(null);
   const [novaSaida, setNovaSaida] = useState("");
   const [novoQuarto, setNovoQuarto] = useState("");
   const [imprimir, setImprimir] = useState<{ invoiceId: string; numero: string; nome: string } | null>(null);
@@ -406,6 +438,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
           Check-in de {c.hospede.nome} guardado neste aparelho. Segue para o BOSS quando a internet voltar; se a reserva tiver mudado entretanto, aparece um aviso em Hoje.
         </p>
       )}
+      <AvisoHospede alertas={alertasNovos ?? alertasDaReserva} />
       <div className="card space-y-3 p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -439,6 +472,20 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
         {c.motivo && <p className="text-sm text-muted">Motivo: {c.motivo}</p>}
       </div>
 
+      {!semRede && empresaVista && (empresa || ["pendente", "confirmada", "em_casa"].includes(c.estado)) && (
+        empresa ? (
+          <section className="space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-display text-lg font-bold">Empresa que paga</h2>
+              {["pendente", "confirmada", "em_casa"].includes(c.estado) && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFolha("empresa")}>Mudar</button>}
+            </div>
+            <AvisoCredito c={empresa} comEsta={["pendente", "confirmada", "em_casa"].includes(c.estado)} titulo={`${empresa.nome}${empresa.nif ? ` · NIF ${empresa.nif}` : ""}`} />
+          </section>
+        ) : (
+          <button type="button" className="btn btn-ghost w-full" onClick={() => setFolha("empresa")}><Building2 size={16} aria-hidden />Em nome de uma empresa</button>
+        )
+      )}
+
       {resultado && (
         <div className="card space-y-1 border-success bg-success-soft p-5 text-success" role="status">
           <p className="font-display text-lg font-bold">Check-out feito</p>
@@ -449,6 +496,16 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
             {resultado.a_credito && ` Fica por pagar: ${kz(resultado.por_pagar)}.`}
           </p>
           {resultado.devolver > 0 && <p className="font-bold">Devolva {kz(resultado.devolver)} ao hóspede.</p>}
+        </div>
+      )}
+
+      {cancelada && c.estado === "cancelada" && (cancelada.multa > 0 || cancelada.devolvido > 0) && (
+        <div className="card space-y-1 border-success bg-success-soft p-5 text-success" role="status">
+          <p className="font-display text-lg font-bold">Reserva cancelada</p>
+          <p className="text-[15px]">
+            {cancelada.multa > 0 ? `Multa por cancelamento fora do prazo: ${kz(cancelada.multa)}${cancelada.factura_multa ? ` (Factura ${cancelada.factura_multa})` : ""}, paga com a caução.` : cancelada.dispensada ? "Multa dispensada pelo gerente." : ""}
+          </p>
+          {cancelada.devolvido > 0 && <p className="font-bold">Devolva {kz(cancelada.devolvido)} ao hóspede.</p>}
         </div>
       )}
 
@@ -514,7 +571,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
             {!semRede && <button type="button" className="btn btn-ghost" onClick={() => setFolha("alterar")}>Alterar a reserva</button>}
             <button type="button" className="btn btn-ghost" onClick={() => { setNovoQuarto(c.quarto_id ?? ""); setFolha("quarto"); }}>{c.quarto ? "Mudar o quarto" : "Escolher o quarto"}</button>
             <button type="button" className="btn btn-ghost" onClick={() => setFolha("caucao")}>Receber caução</button>
-            <button type="button" className="btn btn-ghost" onClick={() => { setMotivo(""); setComCaucao(false); setFolha("cancelar"); }}>Cancelar</button>
+            <button type="button" className="btn btn-ghost" onClick={() => { setCancelada(null); setFolha("cancelar"); }}>Cancelar</button>
             {c.entrada <= hoje && <button type="button" className="btn btn-ghost" disabled={a.ocupado} onClick={async () => { if (await a.fazer(() => api.reservaNaoCompareceu(c.id))) recarregar(); }}>Não compareceu</button>}
           </div>
         </div>
@@ -581,13 +638,28 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
         </section>
       )}
 
+      {!semRede && (
+        <section className="space-y-2 pt-1">
+          {avaliado && <p className="rounded-xl bg-success-soft px-4 py-3 text-sm font-medium text-success" role="status">Avaliação guardada. Se {c.hospede.nome} voltar, a recepção recebe o aviso.</p>}
+          <button type="button" className="btn btn-ghost btn-sm w-full" onClick={() => setFolha("avaliar")}>
+            {c.estado === "pendente" || c.estado === "confirmada" ? "Avisar sobre este hóspede (lista negra)" : "Avaliar o hóspede (lista negra)"}
+          </button>
+        </section>
+      )}
+
+      <Folha aberta={folha === "avaliar"} titulo="Avaliar o hóspede" onFechar={() => setFolha(null)}>
+        {folha === "avaliar" && <FormAvaliar reserva={c.id} nome={c.hospede.nome} onFeito={(l) => { setAlertasNovos(l); setAvaliado(true); setFolha(null); }} />}
+      </Folha>
       <Folha aberta={folha === "caucao"} titulo="Receber caução" onFechar={() => setFolha(null)}><FolhaCaucao c={c} onFeito={feito} /></Folha>
       <Folha aberta={folha === "checkin"} titulo="Check-in" onFechar={() => setFolha(null)}><FolhaCheckin c={c} disp={disp} semRede={semRede} onFeito={(r, guardado) => { feito(r); setCheckinGuardado(!!guardado); }} /></Folha>
       <Folha aberta={folha === "extra"} titulo="Lançar na conta" onFechar={() => setFolha(null)}><FolhaExtra c={c} onFeito={feito} /></Folha>
       <Folha aberta={folha === "checkout"} titulo={semRede ? "Check-out sem internet" : "Check-out"} onFechar={() => setFolha(null)}>
         {folha === "checkout" && (semRede
           ? <CheckoutSemRede eu={eu} c={c} onFeito={(r) => { setErroImpressao(r.erroImpressao); setDados({ ...c, estado: "saiu", caucao: 0 }); setFolha(null); }} />
-          : <FolhaCheckout c={c} onFeito={feito} />)}
+          : <FolhaCheckout c={c} empresa={empresa} onFeito={feito} />)}
+      </Folha>
+      <Folha aberta={folha === "empresa"} titulo="Empresa que paga a estadia" onFechar={() => setFolha(null)}>
+        {folha === "empresa" && <FolhaEmpresa c={c} empresa={empresa} onFeito={(e) => { setEmpresa(e); setFolha(null); }} />}
       </Folha>
       <Folha aberta={folha === "alterar"} titulo={c.estado === "pendente" ? "Alterar o pedido" : "Alterar a reserva"} onFechar={() => setFolha(null)}>
         {folha === "alterar" && <FolhaAlterar c={c} onFeito={actualizar} />}
@@ -631,29 +703,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
         </form>
       </Folha>
       <Folha aberta={folha === "cancelar"} titulo="Cancelar a reserva" onFechar={() => setFolha(null)}>
-        <form className="space-y-3" onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            await api.reservaCancelar(c.id, motivo || null, null);
-            await actualizar();
-          } catch (err) {
-            if (err instanceof ErroBase && err.codigo === "P0003") setComCaucao(true);
-            else a.setErro(err instanceof Error ? err.message : String(err));
-          }
-        }}>
-          <textarea className="field" rows={2} maxLength={300} placeholder="Motivo (opcional)" aria-label="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
-          {comCaucao || c.caucao > 0 ? (
-            <div className="space-y-2">
-              <p className="text-sm">Esta reserva tem {kz(c.caucao)} de caução. O que faz com ela?</p>
-              <button type="button" className="btn btn-danger w-full" disabled={a.ocupado} onClick={async () => { if (await a.fazer(() => api.reservaCancelar(c.id, motivo || null, "devolver"))) await actualizar(); }}>Cancelar e devolver a caução</button>
-              <button type="button" className="btn btn-ghost w-full" disabled={a.ocupado} onClick={async () => { if (await a.fazer(() => api.reservaCancelar(c.id, motivo || null, "manter"))) await actualizar(); }}>Cancelar e manter a caução</button>
-              <p className="hint">Manter: a Factura de Adiantamento fica no BOSS, para a regularizar depois na Facturação.</p>
-            </div>
-          ) : (
-            <button type="submit" className="btn btn-danger w-full" disabled={a.ocupado}>Cancelar a reserva</button>
-          )}
-          <Erro texto={a.erro} />
-        </form>
+        {folha === "cancelar" && <CancelarReserva c={c} papel={eu.papel} onFeito={async (r) => { setCancelada(r.cancelamento ?? null); await actualizar(); }} />}
       </Folha>
       <Folha aberta={folha === "recusar"} titulo="Recusar o pedido" onFechar={() => setFolha(null)}>
         <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); if (await a.fazer(() => api.reservaRecusar(c.id, motivo))) await actualizar(); }}>

@@ -86,7 +86,17 @@ export interface Quarto {
 
 export interface Hospede { id: string; nome: string; telefone: string | null; email: string | null; documento?: string | null; nacionalidade?: string | null }
 
+/** O que a base fez ao cancelar (hotel.reserva_cancelar com a regra de cancelamento). */
+export interface ResultadoCancelamento {
+  multa: number;
+  factura_multa: string | null;
+  devolvido: number;
+  dispensada: boolean;
+}
+
 export interface Reserva {
+  /** Só na resposta de reserva_cancelar. */
+  cancelamento?: ResultadoCancelamento;
   id: string;
   numero: number;
   estado: EstadoReserva;
@@ -255,6 +265,37 @@ export interface ProdutoBoss { product_id: string; nome: string; categoria: stri
 
 export interface Cliente { id: string; nome: string; nif: string | null; consumidor_final: boolean }
 
+/** Situação do crédito de uma empresa: sem limite, dentro, perto (80 %) ou acima do limite. Passar avisa, não bloqueia. */
+export type EstadoCredito = "sem_limite" | "ok" | "perto" | "passa";
+
+/** O crédito de uma empresa (cliente do BOSS com NIF): o que deve, as estadias em curso e, se pedida, esta estadia. */
+export interface CreditoEmpresa {
+  id: string;
+  nome: string;
+  nif: string | null;
+  limite: number | null;
+  em_divida: number;
+  facturas_por_pagar: number;
+  em_curso: number;
+  estadias_em_curso: number;
+  esta_estadia: number;
+  total: number;
+  disponivel: number | null;
+  estado: EstadoCredito;
+  /** Só em Gestão › Empresas. */
+  em_casa?: number;
+  por_chegar?: number;
+  estadias_12_meses?: number;
+  hospedes?: number;
+}
+
+export interface EmpresaDetalhe extends CreditoEmpresa {
+  /** Os hóspedes ligados a esta empresa neste hotel. */
+  pessoas: { id: string; nome: string; telefone: string | null; email: string | null }[];
+  reservas: { id: string; numero: number; estado: EstadoReserva; entrada: string; saida: string; hospede: string; quarto: string | null; por_pagar: number | null }[];
+  facturas: { id: string; numero: string; data: string; vencimento: string | null; total: number; por_pagar: number; public_token: string | null }[];
+}
+
 export interface QuartoLimpeza {
   id: string;
   nome: string;
@@ -383,6 +424,30 @@ export interface Fecho {
 
 export interface FechoGuardado { dia: string; resumo: Fecho & { nao_compareceram_n?: number }; nota: string | null; fechado_em: string; por: string | null }
 
+/** A regra de cancelamento do hotel (nulos: sem regra). */
+export interface RegraCancelamento {
+  horas: number | null;
+  multa_percentagem: number | null;
+  hora_entrada: string;
+}
+
+/** O que custa cancelar uma reserva agora (hotel.cancelamento_previsto). */
+export interface CancelamentoPrevisto {
+  /** A reserva tem regra (a do hotel no dia em que foi feita). */
+  regra: boolean;
+  horas: number | null;
+  multa_percentagem: number | null;
+  prazo: string | null;
+  /** «08/02/2027 às 14:00», na hora de Luanda. */
+  prazo_texto: string | null;
+  fora_do_prazo: boolean;
+  caucao: number;
+  /** O que fica de multa se se cancelar agora (0 dentro do prazo ou sem caução). */
+  multa: number;
+  devolver: number;
+  papel: Papel | null;
+}
+
 export interface HotelPublico {
   nome: string;
   telefone: string | null;
@@ -455,4 +520,54 @@ export interface AvisoSemRede {
   por: string | null;
   hospede: string | null;
   telefone: string | null;
+}
+
+// --- lista negra de hóspedes (migração 20270761090000_hotel_lista_negra.sql)
+export type NivelAlerta = "atencao" | "lista_negra";
+export type MotivoAlerta = "danos" | "nao_pagou" | "comportamento" | "barulho" | "furto" | "fumar" | "outro";
+/** Por onde o BOSS reconheceu a pessoa. «nome» sozinho é um aviso fraco (forte = false). */
+export type PeloAlerta = "hospede" | "documento" | "telefone" | "email" | "nome";
+export interface AlertaHospede {
+  id: string;
+  nivel: NivelAlerta;
+  motivos: MotivoAlerta[];
+  nota: string;
+  nome: string;
+  criado_em: string;
+  criado_por: string | null;
+  /** O hotel da empresa onde a avaliação foi registada. */
+  hotel: string;
+  reserva_numero: number | null;
+  pelo: PeloAlerta[];
+  forte: boolean;
+}
+export interface AvaliacaoGuardada {
+  id: string;
+  nivel: NivelAlerta;
+  motivos: MotivoAlerta[];
+  nota: string;
+  nome: string;
+  documento: string | null;
+  telefone: string | null;
+  email: string | null;
+  hospede_id: string | null;
+  reserva_id: string | null;
+  reserva_numero: number | null;
+  hotel: string;
+  criado_em: string;
+  criado_por: string | null;
+  retirado_em: string | null;
+  retirado_motivo: string | null;
+  retirado_por: string | null;
+}
+/** Para registar: com a reserva (os dados vêm da ficha) ou à mão, só o gerente (nome e documento, telefone ou email). */
+export interface DadosAvaliacao {
+  reserva?: string | null;
+  nivel: NivelAlerta;
+  motivos: MotivoAlerta[];
+  nota: string;
+  nome?: string;
+  documento?: string;
+  telefone?: string;
+  email?: string;
 }

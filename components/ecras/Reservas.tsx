@@ -8,17 +8,22 @@ import { CHAVES, aparelhoId, disponibilidadeLocal, reservarSemRede, reservasPorE
 import { useFila, useLigacao } from "@/lib/sem-rede/react";
 import type { Accao } from "@/lib/sem-rede/fila";
 import { ORIGEM, data, hora, hojeEmLuanda, kz, noites, plural, somaDias } from "@/lib/formato";
-import type { Disponibilidade, Hospede, Origem, Reserva } from "@/lib/tipos";
+import type { Cliente, Disponibilidade, Hospede, NivelAlerta, Origem, Reserva } from "@/lib/tipos";
+import { AvisoCredito, EscolherCliente, comEstaEstadia, comoCliente, useCreditoEmpresa } from "@/components/Empresa";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
 import { AvisoCopia, Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
 import { CampoPrecoCombinado, ResumoPrecos, lerKz } from "@/components/Precos";
+import { AvisoHospede, MarcaAlerta, useAlertas, useAlertasReservas } from "@/components/AlertaHospede";
 
-export function LinhaReserva({ r }: { r: Reserva }) {
+export function LinhaReserva({ r, alerta }: { r: Reserva; alerta?: NivelAlerta | null }) {
   return (
     <Link href={`/reserva?r=${r.id}`} className="card flex items-center justify-between gap-3 p-3.5 hover:border-muted">
       <span className="min-w-0">
-        <span className="block truncate text-[15px] font-semibold">{r.hospede.nome}</span>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="truncate text-[15px] font-semibold">{r.hospede.nome}</span>
+          <MarcaAlerta nivel={alerta} />
+        </span>
         <span className="block truncate text-sm text-muted">
           n.º {r.numero} · {data(r.entrada)} a {data(r.saida)} · {r.tipo}{r.quarto ? ` · quarto ${r.quarto}` : ""}
         </span>
@@ -75,7 +80,24 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
   const [origem, setOrigem] = useState<Origem>("balcao");
   const [nota, setNota] = useState("");
   const [combinado, setCombinado] = useState("");
+  // A empresa que paga: escolhida à mão (de = null) ou trazida pelo hóspede escolhido (de = id dele). A trazida por um
+  // hóspede deixa de valer quando se muda de hóspede, para a reserva de outra pessoa não ir para a empresa errada.
+  const [escolha, setEscolha] = useState<{ cliente: Cliente | null; de: string | null }>({ cliente: null, de: null });
+  const empresa = escolha.de === null || escolha.de === hospede?.id ? escolha.cliente : null;
+  const [semEmpresa, setSemEmpresa] = useState<{ reserva: Reserva; erro: string } | null>(null);
   const { ocupado, erro, fazer } = useAccao();
+
+  // O hóspede que já ficou em nome de uma empresa traz essa empresa (pode tirar-se). Uma escolhida à mão fica.
+  useEffect(() => {
+    if (!hospede || semRede) return;
+    let vivo = true;
+    const de = hospede.id;
+    api.hospedeEmpresa(de).then((e) => {
+      if (vivo && e) setEscolha((a) => (a.cliente && a.de === null ? a : { cliente: comoCliente(e), de }));
+    }).catch(() => {});
+    return () => { vivo = false; };
+  }, [hospede, semRede]);
+  const creditoEmpresa = useCreditoEmpresa(semRede ? null : empresa?.id ?? null);
 
   const datasOk = entrada && saida && saida > entrada;
   useEffect(() => {
@@ -100,6 +122,9 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
     return () => { vivo = false; clearTimeout(t); };
   }, [procura, semRede]);
 
+  // Lista negra: avisa enquanto se escolhe ou escreve o hóspede (só com internet).
+  const alertas = useAlertas(semRede ? null : hospede ? { hospede_id: hospede.id } : { nome, telefone, email });
+
   const escolhido = dispVista?.find((d) => d.tipo_id === tipo) ?? null;
   const pessoas = (Number(adultos) || 0) + (Number(criancas) || 0);
   // O preço combinado vale para todas as noites; sem ele, o total é o da tabela (com as épocas).
@@ -118,6 +143,18 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
               ? `Sem internet, as reservas só se fazem no aparelho «${copia.dados.aparelho.nome}», para dois aparelhos não darem o mesmo quarto. Este aparelho só consulta até a ligação voltar.`
               : "Nenhum aparelho foi escolhido para fazer reservas sem internet. O gerente escolhe-o em Gestão › Sem internet, com ligação."}
         </p>
+      </div>
+    );
+  }
+
+  if (semEmpresa) {
+    return (
+      <div className="space-y-3" role="alert">
+        <p className="rounded-xl bg-danger-soft px-4 py-3 text-[15px] text-danger">
+          <span className="font-semibold">A reserva n.º {semEmpresa.reserva.numero} foi feita, mas a empresa {empresa?.nome ?? ""} não ficou nela.</span>{" "}
+          {semEmpresa.erro} Abra a reserva e ponha a empresa em «Em nome de uma empresa».
+        </p>
+        <button type="button" className="btn btn-primary w-full" onClick={() => onFeita(semEmpresa.reserva)}>Abrir a reserva</button>
       </div>
     );
   }
@@ -144,8 +181,16 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
           else onGuardada?.(r.accao);
           return;
         }
-        const r = await fazer(() => api.reservaGuardar(p));
-        if (r) onFeita(r);
+        let falhou: string | null = null;
+        const r = await fazer(async () => {
+          const feita = await api.reservaGuardar(p);
+          // A empresa que paga fica na reserva logo a seguir (e o hóspede ligado a ela). Se falhar, a reserva já está
+          // feita: diz-se claramente que a empresa não ficou, para a recepção a pôr na reserva.
+          if (empresa) await api.reservaEmpresaDefinir(feita.id, empresa.id).catch((e: unknown) => { falhou = e instanceof Error ? e.message : String(e); });
+          return feita;
+        });
+        if (r && falhou) setSemEmpresa({ reserva: r, erro: falhou });
+        else if (r) onFeita(r);
       }}
     >
       {semRede && (
@@ -257,6 +302,20 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
           </>
         )}
       </fieldset>
+      <AvisoHospede alertas={alertas} />
+
+      {semRede && empresa && (
+        <p className="rounded-xl border border-line bg-divider px-3.5 py-2.5 text-sm" role="status">
+          Sem internet, a empresa {empresa.nome} não fica nesta reserva. Quando a ligação voltar, ponha-a na reserva, em «Em nome de uma empresa».
+        </p>
+      )}
+      {!semRede && (
+        <div className="space-y-2">
+          <span className="field-label">Em nome de uma empresa (opcional)</span>
+          <EscolherCliente valor={empresa} onMudar={(e) => setEscolha({ cliente: e, de: null })} empresa comNif />
+          {creditoEmpresa && <AvisoCredito c={comEstaEstadia(creditoEmpresa, total)} comEsta={total > 0} />}
+        </div>
+      )}
 
       <div>
         <span className="field-label">Como reservou</span>
@@ -276,6 +335,7 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
 
 function PedidosOnline() {
   const { dados, erro, recarregar } = useCarga(() => api.pedidosOnline(), []);
+  const niveis = useAlertasReservas((dados ?? []).map((r) => r.id));
   const [recusar, setRecusar] = useState<Reserva | null>(null);
   const [motivo, setMotivo] = useState("");
   const accao = useAccao();
@@ -290,8 +350,9 @@ function PedidosOnline() {
           <li key={r.id} className="card space-y-3 p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="truncate text-[15px] font-semibold">{r.hospede.nome}</p>
+                <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"><span className="truncate text-[15px] font-semibold">{r.hospede.nome}</span><MarcaAlerta nivel={niveis[r.id]} /></p>
                 <p className="text-sm text-muted">n.º {r.numero} · pedido a {data(r.criado_em.slice(0, 10))}</p>
+                {niveis[r.id] && <Link href={`/reserva?r=${r.id}`} className="text-sm font-semibold underline">Ver o aviso antes de confirmar</Link>}
               </div>
               <span className="font-display font-bold tabular-nums">{kz(r.total)}</span>
             </div>
@@ -339,6 +400,7 @@ function Lista() {
     busca ? null : CHAVES.reservas,
   );
   const provisorias = reservasPorEnviar(useFila());
+  const niveis = useAlertasReservas((dados ?? []).map((r) => r.id));
   return (
     <div className="space-y-3">
       {provisorias.length > 0 && (
@@ -359,7 +421,7 @@ function Lista() {
       {erro && !dados ? <ErroDeCarga erro={erro} onTentar={recarregar} /> : !dados ? <Carregar /> : dados.length === 0 ? (
         <p className="text-sm text-muted">{busca ? "Nenhuma reserva encontrada." : "Não há reservas nos próximos 60 dias."}</p>
       ) : (
-        <ul className="space-y-2">{dados.map((r) => <li key={r.id}><LinhaReserva r={r} /></li>)}</ul>
+        <ul className="space-y-2">{dados.map((r) => <li key={r.id}><LinhaReserva r={r} alerta={niveis[r.id]} /></li>)}</ul>
       )}
     </div>
   );
