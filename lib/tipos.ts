@@ -128,6 +128,8 @@ export interface TrocoPreco {
   /** Nome da época, ou nulo (preço de sempre ou combinado). */
   epoca: string | null;
   combinado: boolean;
+  /** Só quando o preço é de ocupação (2 ou mais pessoas com preço próprio). */
+  pessoas?: number;
 }
 
 /** Época de preços: período com o preço por noite (com IVA) de cada tipo. `ate` é a última noite. */
@@ -217,6 +219,16 @@ export interface Disponibilidade {
   total: number;
   livres: number;
   quartos_livres: { id: string; nome: string; piso: string | null }[];
+  /** As pessoas que contam para o preço (as que se pediram, ou as da reserva que se altera). */
+  pessoas?: number | null;
+}
+
+/** Preços por ocupação (Gestão): 1 pessoa é sempre o preço do produto; aqui só 2 ou mais. */
+export interface PrecoOcupacao { tipo_id: string; pessoas: number; preco: number }
+export interface Ocupacao {
+  criancas_contam: boolean;
+  tipos: PrecoOcupacao[];
+  epocas: (PrecoOcupacao & { epoca_id: string })[];
 }
 
 export interface Mapa {

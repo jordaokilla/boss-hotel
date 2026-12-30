@@ -8,7 +8,7 @@ import { enderecoPublico } from "@/lib/config";
 import { EQUIPA_NO_BOSS, ordemNaEquipa } from "@/lib/casas";
 import { PAPEL, data, hojeEmLuanda, kz, plural } from "@/lib/formato";
 import { useSessao } from "@/lib/sessao";
-import type { Epoca, Eu, ItemVerificacao, Papel, ProdutoBoss, Quarto, TipoQuarto } from "@/lib/tipos";
+import type { Epoca, Eu, ItemVerificacao, Ocupacao, Papel, PrecoOcupacao, ProdutoBoss, Quarto, TipoQuarto } from "@/lib/tipos";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
 import { Erro, ErroDeCarga, LimpezaPill, useAccao, useCarga } from "@/components/comum";
@@ -123,7 +123,95 @@ function ReservaOnline({ eu }: { eu: Eu }) {
   );
 }
 
-function FormTipo({ tipo, tipos, onFeito }: { tipo: TipoQuarto | null; tipos: TipoQuarto[]; onFeito: (l: TipoQuarto[]) => void }) {
+/** As ocupações de 2 até à capacidade (1 pessoa é sempre o preço do produto). */
+function ocupacoes(capacidade: number): number[] {
+  return Array.from({ length: Math.max(0, Math.min(capacidade, 20) - 1) }, (_, i) => i + 2);
+}
+
+/** Os preços escritos para guardar: só as ocupações que o tipo leva; vazio = sem preço próprio. */
+function precosParaGuardar(valores: Record<number, string>, capacidade: number) {
+  return ocupacoes(capacidade).map((n) => ({ pessoas: n, preco: lerKz(valores[n] ?? "") }));
+}
+
+function mesmaTabela(antes: PrecoOcupacao[], depois: { pessoas: number; preco: number | null }[]) {
+  const a = antes.map((p) => `${p.pessoas}:${Number(p.preco)}`).sort().join();
+  const d = depois.filter((p) => p.preco !== null).map((p) => `${p.pessoas}:${p.preco}`).sort().join();
+  return a === d;
+}
+
+/** «2 pessoas: 150 000 Kz · 3 pessoas: 180 000 Kz». */
+function resumoOcupacao(lista: PrecoOcupacao[]) {
+  return lista.map((p) => `${p.pessoas} pessoas: ${kz(p.preco)}`).join(" · ");
+}
+
+/** Preço por ocupação de um tipo: uma linha por número de pessoas, de 2 até à capacidade. */
+function CamposOcupacao({ id, capacidade, base, valores, onMudar, legenda, ajuda, semValor }: {
+  id: string; capacidade: number; base: string; valores: Record<number, string>; onMudar: (v: Record<number, string>) => void; legenda: string; ajuda: string;
+  /** O que vale para n pessoas quando nenhuma linha anterior tem preço (por omissão, o de 1 pessoa). */
+  semValor?: (n: number) => string;
+}) {
+  const lista = ocupacoes(capacidade);
+  const invalido = lista.some((n) => (valores[n] ?? "").trim() !== "" && lerKz(valores[n]) === null);
+  if (lista.length === 0) return null;
+  // Sem preço para uma ocupação, vale o da ocupação mais alta preenchida abaixo dela (ou o de 1 pessoa).
+  const vale = (n: number): string => {
+    for (let k = n - 1; k >= 2; k--) { const v = lerKz(valores[k] ?? ""); if (v !== null) return kz(v); }
+    return semValor ? semValor(n) : base;
+  };
+  return (
+    <fieldset className="space-y-2">
+      <legend className="field-label">{legenda}</legend>
+      <div className="grid grid-cols-[1fr_9.5rem] items-center gap-3">
+        <span className="text-[15px]">1 pessoa</span>
+        <span className="text-right text-[15px] tabular-nums text-muted">{base}</span>
+      </div>
+      {lista.map((n) => (
+        <div key={n} className="grid grid-cols-[1fr_9.5rem] items-center gap-3">
+          <label htmlFor={`${id}-${n}`} className="text-[15px]">{n} pessoas</label>
+          <input id={`${id}-${n}`} className="field tabular-nums" inputMode="decimal" placeholder={vale(n)} value={valores[n] ?? ""} onChange={(e) => onMudar({ ...valores, [n]: e.target.value })} />
+        </div>
+      ))}
+      <p className="hint">{invalido ? "Escreva só o valor, por exemplo 150 000." : ajuda}</p>
+    </fieldset>
+  );
+}
+
+/** Junta um tipo duplicado («solteiro duplo») ao tipo cujos quartos usa, como preço de N pessoas. */
+function JuntarTipo({ tipo, para, onFeito }: { tipo: TipoQuarto; para: TipoQuarto; onFeito: (aviso: string) => void }) {
+  const opcoes = ocupacoes(para.capacidade);
+  const [aberto, setAberto] = useState(false);
+  const [pessoas, setPessoas] = useState(String(Math.min(Math.max(tipo.capacidade, 2), para.capacidade)));
+  const a = useAccao();
+  if (opcoes.length === 0) return null;
+  if (!aberto) return <button type="button" className="btn btn-ghost w-full" onClick={() => setAberto(true)}>Juntar a «{para.nome}»</button>;
+  return (
+    <div className="space-y-3 rounded-xl border border-line p-3">
+      <p className="font-semibold">Juntar «{tipo.nome}» a «{para.nome}»</p>
+      <p className="text-sm text-muted">
+        Em vez de dois tipos, fica só «{para.nome}», com o preço de «{tipo.nome}» ({kz(tipo.preco_noite)}) como preço para várias
+        pessoas. As reservas por acontecer e as estadias em curso passam para «{para.nome}» com o mesmo preço que já tinham. As
+        facturas antigas não mudam, e «{tipo.nome}» fica desligado (não se apaga).
+      </p>
+      <div>
+        <label className="field-label" htmlFor="j-pessoas">É o preço para</label>
+        <select id="j-pessoas" className="field" value={pessoas} onChange={(e) => setPessoas(e.target.value)}>
+          {opcoes.map((n) => <option key={n} value={n}>{n} pessoas</option>)}
+        </select>
+      </div>
+      <Erro texto={a.erro} />
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" className="btn btn-ghost" onClick={() => setAberto(false)}>Cancelar</button>
+        <button type="button" className="btn btn-primary" disabled={a.ocupado} onClick={async () => {
+          const r = await a.fazer(() => api.tipoJuntar(tipo.id, para.id, Number(pessoas)));
+          if (!r) return;
+          onFeito(`«${r.de}» juntou-se a «${r.para}» como preço de ${r.pessoas} pessoas. ${r.reservas === 0 ? "Não havia reservas por passar." : `${plural(r.reservas, "reserva passou", "reservas passaram")} para «${r.para}», com o mesmo preço.`}`);
+        }}>Juntar</button>
+      </div>
+    </div>
+  );
+}
+
+function FormTipo({ tipo, tipos, ocupacao, onFeito, onJuntado }: { tipo: TipoQuarto | null; tipos: TipoQuarto[]; ocupacao: Ocupacao; onFeito: (l: TipoQuarto[], o: Ocupacao | null) => void; onJuntado: (aviso: string) => void }) {
   const produtos = useCarga(() => api.produtosBoss(), []);
   const [f, setF] = useState({ nome: tipo?.nome ?? "", descricao: tipo?.descricao ?? "", capacidade: String(tipo?.capacidade ?? 2), product: tipo?.product_id ?? "", visivel_online: tipo?.visivel_online ?? true, activo: tipo?.activo ?? true, usa: tipo?.usa_quartos_de ?? "", limite: tipo?.limite_noite ? String(tipo.limite_noite) : "" });
   const a = useAccao();
@@ -131,8 +219,25 @@ function FormTipo({ tipo, tipos, onFeito }: { tipo: TipoQuarto | null; tipos: Ti
   // Pode usar os quartos de um tipo activo com quartos próprios (nunca de si próprio nem de um que já usa os de outro).
   const grupos = tipos.filter((t) => t.id !== tipo?.id && t.activo && !t.usa_quartos_de);
   const usaNome = grupos.find((t) => t.id === f.usa)?.nome;
+  const antes = ocupacao.tipos.filter((p) => p.tipo_id === tipo?.id);
+  const [ocup, setOcup] = useState<Record<number, string>>(Object.fromEntries(antes.map((p) => [p.pessoas, String(p.preco)])));
+  const cap = Number(f.capacidade) || 1;
+  const ocupInvalida = ocupacoes(cap).some((n) => (ocup[n] ?? "").trim() !== "" && lerKz(ocup[n]) === null);
+  const produto = lista.find((p) => p.product_id === f.product);
+  const base = produto ? kz(produto.preco) : tipo?.preco_noite != null ? kz(tipo.preco_noite) : "o do produto";
+  const grupo = tipo?.usa_quartos_de ? tipos.find((t) => t.id === tipo.usa_quartos_de) ?? null : null;
   return (
-    <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); const r = await a.fazer(() => api.tipoGuardar({ id: tipo?.id ?? null, product: f.product, nome: f.nome, descricao: f.descricao, capacidade: Number(f.capacidade), visivel_online: f.visivel_online, activo: f.activo, usa_quartos_de: f.usa || null, limite_noite: f.usa && f.limite ? Number(f.limite) : null })); if (r) onFeito(r); }}>
+    <form className="space-y-3" onSubmit={async (e) => {
+      e.preventDefault();
+      const r = await a.fazer(async () => {
+        const l = await api.tipoGuardar({ id: tipo?.id ?? null, product: f.product, nome: f.nome, descricao: f.descricao, capacidade: Number(f.capacidade), visivel_online: f.visivel_online, activo: f.activo, usa_quartos_de: f.usa || null, limite_noite: f.usa && f.limite ? Number(f.limite) : null });
+        const id = tipo?.id ?? l.find((t) => t.nome === f.nome.trim())?.id;
+        const novos = precosParaGuardar(ocup, cap);
+        const o = id && !mesmaTabela(antes, novos) ? await api.ocupacaoGuardar(id, novos) : null;
+        return { l, o };
+      });
+      if (r) onFeito(r.l, r.o);
+    }}>
       <div><label className="field-label" htmlFor="t-nome">Nome</label><input id="t-nome" className="field" placeholder="Duplo, Suite, Twin…" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} maxLength={80} required /></div>
       <div>
         <label className="field-label" htmlFor="t-prod">Preço da noite (produto do BOSS)</label>
@@ -162,11 +267,14 @@ function FormTipo({ tipo, tipos, onFeito }: { tipo: TipoQuarto | null; tipos: Ti
           <p className="hint">Por exemplo, se só há 5 camas a mais, escreva 5. Vazio: sem limite.</p>
         </div>
       )}
+      <CamposOcupacao id="t-oc" capacidade={cap} base={base} valores={ocup} onMudar={setOcup} legenda="Preço da noite por ocupação, com IVA"
+        ajuda="Um só tipo de quarto com um preço por número de pessoas: a reserva escolhe o preço pelas pessoas. Vazio: vale o preço da linha anterior (o que aparece a cinzento)." />
       <div><label className="field-label" htmlFor="t-desc">Descrição (aparece na reserva online)</label><textarea id="t-desc" className="field" rows={2} maxLength={600} value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} /></div>
       <label className="flex items-center gap-3 text-[15px]"><input type="checkbox" className="h-5 w-5" checked={f.visivel_online} onChange={(e) => setF({ ...f, visivel_online: e.target.checked })} />Mostrar na reserva online</label>
       {tipo && <label className="flex items-center gap-3 text-[15px]"><input type="checkbox" className="h-5 w-5" checked={f.activo} onChange={(e) => setF({ ...f, activo: e.target.checked })} />Activo</label>}
       <Erro texto={a.erro} />
-      <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado}>Guardar</button>
+      <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado || ocupInvalida}>Guardar</button>
+      {tipo && grupo && tipo.activo && <JuntarTipo tipo={tipo} para={grupo} onFeito={onJuntado} />}
     </form>
   );
 }
@@ -215,13 +323,17 @@ function FormQuarto({ quarto, tipos, onFeito }: { quarto: Quarto | null; tipos: 
 
 function Quartos() {
   const tipos = useCarga(() => api.tipos(), []);
+  const ocupacao = useCarga(() => api.ocupacao(), []);
   const quartos = useCarga(() => api.quartos(), []);
   const [tipo, setTipo] = useState<TipoQuarto | null | "novo">(null);
   const [quarto, setQuarto] = useState<Quarto | null | "novo">(null);
+  const [aviso, setAviso] = useState<string | null>(null);
   if (tipos.erro && !tipos.dados) return <ErroDeCarga erro={tipos.erro} onTentar={tipos.recarregar} />;
-  if (!tipos.dados || !quartos.dados) return <Carregar />;
+  if (!tipos.dados || !quartos.dados || !ocupacao.dados) return <Carregar />;
+  const oc = ocupacao.dados;
   return (
     <div className="space-y-6">
+      {aviso && <p className="rounded-xl bg-success-soft px-3.5 py-2.5 text-sm text-success" role="status">{aviso}</p>}
       <section className="space-y-2">
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-display text-lg font-bold">Tipos de quarto</h2>
@@ -232,7 +344,7 @@ function Quartos() {
             {tipos.dados.map((t) => (
               <li key={t.id}>
                 <button type="button" className="flex w-full items-center justify-between gap-3 py-3 text-left" onClick={() => setTipo(t)}>
-                  <span><span className="block font-semibold">{t.nome}{!t.activo && " (desligado)"}</span><span className="text-sm text-muted">{t.usa_quartos_de_nome ? `Usa os ${t.quartos} quartos de «${t.usa_quartos_de_nome}»${t.limite_noite ? ` (até ${t.limite_noite} por noite)` : ""}` : `${t.quartos} quartos`} · até {t.capacidade} pessoas{!t.visivel_online && " · não aparece online"}</span></span>
+                  <span><span className="block font-semibold">{t.nome}{!t.activo && " (desligado)"}</span><span className="text-sm text-muted">{t.usa_quartos_de_nome ? `Usa os ${t.quartos} quartos de «${t.usa_quartos_de_nome}»${t.limite_noite ? ` (até ${t.limite_noite} por noite)` : ""}` : `${t.quartos} quartos`} · até {t.capacidade} pessoas{!t.visivel_online && " · não aparece online"}</span>{oc.tipos.some((p) => p.tipo_id === t.id) && <span className="block text-sm text-muted">{resumoOcupacao(oc.tipos.filter((p) => p.tipo_id === t.id && p.pessoas <= t.capacidade))}</span>}</span>
                   <span className="tabular-nums">{kz(t.preco_noite)}</span>
                 </button>
               </li>
@@ -258,7 +370,9 @@ function Quartos() {
         </ul>
       </section>
       <Folha aberta={tipo !== null} titulo={tipo === "novo" ? "Novo tipo de quarto" : "Tipo de quarto"} onFechar={() => setTipo(null)}>
-        {tipo !== null && <FormTipo tipo={tipo === "novo" ? null : tipo} tipos={tipos.dados} onFeito={(l) => { tipos.setDados(l); setTipo(null); }} />}
+        {tipo !== null && <FormTipo tipo={tipo === "novo" ? null : tipo} tipos={tipos.dados} ocupacao={oc}
+          onFeito={(l, o) => { tipos.setDados(l); if (o) ocupacao.setDados(o); setTipo(null); }}
+          onJuntado={(m) => { setTipo(null); setAviso(m); tipos.recarregar(); ocupacao.recarregar(); }} />}
       </Folha>
       <Folha aberta={quarto !== null} titulo={quarto === "novo" ? "Novos quartos" : `Quarto ${quarto?.nome ?? ""}`} onFechar={() => setQuarto(null)}>
         {quarto !== null && <FormQuarto quarto={quarto === "novo" ? null : quarto} tipos={tipos.dados} onFeito={(l) => { quartos.setDados(l); tipos.recarregar(); setQuarto(null); }} />}
@@ -267,7 +381,7 @@ function Quartos() {
   );
 }
 
-function FormEpoca({ epoca, tipos, onFeito }: { epoca: Epoca | null; tipos: TipoQuarto[]; onFeito: (l: Epoca[]) => void }) {
+function FormEpoca({ epoca, tipos, ocupacao, onFeito }: { epoca: Epoca | null; tipos: TipoQuarto[]; ocupacao: Ocupacao; onFeito: (l: Epoca[], o: Ocupacao | null) => void }) {
   const hoje = hojeEmLuanda();
   const activos = tipos.filter((t) => t.activo || epoca?.precos.some((p) => p.tipo_id === t.id));
   const [nome, setNome] = useState(epoca?.nome ?? "");
@@ -277,14 +391,30 @@ function FormEpoca({ epoca, tipos, onFeito }: { epoca: Epoca | null; tipos: Tipo
     Object.fromEntries(activos.map((t) => [t.id, String(epoca?.precos.find((p) => p.tipo_id === t.id)?.preco ?? "")])));
   const [apagar, setApagar] = useState(false);
   const a = useAccao();
-  const invalido = activos.some((t) => (precos[t.id] ?? "").trim() !== "" && lerKz(precos[t.id]) === null);
+  // Preços por ocupação na época: só nos tipos que já têm preço por ocupação (Gestão › Quartos).
+  const comOcupacao = activos.filter((t) => t.capacidade >= 2 && (ocupacao.tipos.some((p) => p.tipo_id === t.id)
+    || ocupacao.epocas.some((p) => p.tipo_id === t.id && p.epoca_id === epoca?.id)));
+  const antesOc = (tipoId: string) => ocupacao.epocas.filter((p) => p.tipo_id === tipoId && p.epoca_id === epoca?.id);
+  const [ocup, setOcup] = useState<Record<string, Record<number, string>>>(Object.fromEntries(comOcupacao.map((t) =>
+    [t.id, Object.fromEntries(antesOc(t.id).map((p) => [p.pessoas, String(p.preco)]))])));
+  const ocupInvalida = comOcupacao.some((t) => ocupacoes(t.capacidade).some((n) => (ocup[t.id]?.[n] ?? "").trim() !== "" && lerKz(ocup[t.id][n]) === null));
+  const invalido = ocupInvalida || activos.some((t) => (precos[t.id] ?? "").trim() !== "" && lerKz(precos[t.id]) === null);
   const algum = activos.some((t) => lerKz(precos[t.id] ?? "") !== null);
   return (
     <form className="space-y-4" onSubmit={async (e) => {
       e.preventDefault();
-      const r = await a.fazer(() => api.epocaGuardar({ id: epoca?.id ?? null, nome, de, ate,
-        precos: activos.map((t) => ({ tipo_id: t.id, preco: lerKz(precos[t.id] ?? "") })) }));
-      if (r) onFeito(r);
+      const r = await a.fazer(async () => {
+        const l = await api.epocaGuardar({ id: epoca?.id ?? null, nome, de, ate,
+          precos: activos.map((t) => ({ tipo_id: t.id, preco: lerKz(precos[t.id] ?? "") })) });
+        const id = epoca?.id ?? l.find((x) => x.nome === nome.trim() && x.de === de)?.id;
+        let o: Ocupacao | null = null;
+        if (id) for (const t of comOcupacao) {
+          const novos = precosParaGuardar(ocup[t.id] ?? {}, t.capacidade);
+          if (!mesmaTabela(antesOc(t.id), novos)) o = await api.ocupacaoGuardar(t.id, novos, id);
+        }
+        return { l, o };
+      });
+      if (r) onFeito(r.l, r.o);
     }}>
       <div>
         <label className="field-label" htmlFor="e-nome">Nome</label>
@@ -314,6 +444,20 @@ function FormEpoca({ epoca, tipos, onFeito }: { epoca: Epoca | null; tipos: Tipo
         ))}
         <p className="hint">{invalido ? "Escreva só o valor, por exemplo 25 000." : "Deixe vazio o tipo que mantém o preço de sempre nesta época."}</p>
       </fieldset>
+      {comOcupacao.map((t) => {
+        const baseEpoca = lerKz(precos[t.id] ?? "");
+        // Sem preço nesta época para n pessoas: o da época mais a diferença de fora (como a base calcula).
+        const semValor = (n: number) => {
+          const fora = ocupacao.tipos.filter((p) => p.tipo_id === t.id && p.pessoas <= n).sort((x, y) => y.pessoas - x.pessoas)[0];
+          if (baseEpoca === null) return fora ? kz(fora.preco) : kz(t.preco_noite);
+          return kz(fora && t.preco_noite != null ? baseEpoca + Number(fora.preco) - Number(t.preco_noite) : baseEpoca);
+        };
+        return (
+          <CamposOcupacao key={t.id} id={`e-oc-${t.id}`} capacidade={t.capacidade} base={baseEpoca !== null ? kz(baseEpoca) : `${kz(t.preco_noite)} (sempre)`}
+            valores={ocup[t.id] ?? {}} onMudar={(v) => setOcup({ ...ocup, [t.id]: v })} semValor={semValor} legenda={`${t.nome}: preço por ocupação nesta época`}
+            ajuda={`Vazio: o preço da época mais a mesma diferença que há fora dela (fora da época: ${resumoOcupacao(ocupacao.tipos.filter((p) => p.tipo_id === t.id)) || "sem preço por ocupação fora da época"}).`} />
+        );
+      })}
       <p className="rounded-xl bg-divider px-3.5 py-2.5 text-sm">As reservas já feitas mantêm o preço com que foram feitas. A época vale para as reservas novas e para as noites acrescentadas depois.</p>
       <Erro texto={a.erro} />
       <button type="submit" className="btn btn-primary w-full" disabled={a.ocupado || invalido || !algum || !nome.trim() || !de || !ate}>Guardar a época</button>
@@ -322,7 +466,7 @@ function FormEpoca({ epoca, tipos, onFeito }: { epoca: Epoca | null; tipos: Tipo
           <p className="text-sm">Apagar «{epoca.nome}»? As reservas já feitas não mudam.</p>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" className="btn btn-ghost" onClick={() => setApagar(false)}>Não</button>
-            <button type="button" className="btn btn-danger" disabled={a.ocupado} onClick={async () => { const r = await a.fazer(() => api.epocaApagar(epoca.id)); if (r) onFeito(r); }}>Apagar</button>
+            <button type="button" className="btn btn-danger" disabled={a.ocupado} onClick={async () => { const r = await a.fazer(() => api.epocaApagar(epoca.id)); if (r) onFeito(r, null); }}>Apagar</button>
           </div>
         </div>
       ) : <button type="button" className="btn btn-ghost w-full" onClick={() => setApagar(true)}>Apagar a época</button>)}
@@ -331,13 +475,31 @@ function FormEpoca({ epoca, tipos, onFeito }: { epoca: Epoca | null; tipos: Tipo
 }
 
 /** Épocas de preços: o preço por noite de cada tipo num período. Fora delas vale o preço do produto do BOSS. */
+/** As crianças contam ou não para o preço por ocupação (por omissão só os adultos). */
+function CriancasContam({ ocupacao, onMudar }: { ocupacao: Ocupacao; onMudar: (o: Ocupacao) => void }) {
+  const a = useAccao();
+  return (
+    <div className="space-y-1">
+      <label className="flex items-center gap-3 text-[15px]">
+        <input type="checkbox" className="h-5 w-5" checked={ocupacao.criancas_contam} disabled={a.ocupado}
+          onChange={async (e) => { const r = await a.fazer(() => api.criancasContamGuardar(e.target.checked)); if (r) onMudar(r); }} />
+        As crianças contam como pessoa no preço
+      </label>
+      <p className="hint">Desligado: o preço conta só os adultos (1 adulto com 1 criança paga o preço de 1 pessoa).</p>
+      <Erro texto={a.erro} />
+    </div>
+  );
+}
+
 function Precos() {
   const epocas = useCarga(() => api.epocas(), []);
   const tipos = useCarga(() => api.tipos(), []);
+  const ocupacao = useCarga(() => api.ocupacao(), []);
   const [aberta, setAberta] = useState<Epoca | null | "nova">(null);
   const [verPassadas, setVerPassadas] = useState(false);
   if (epocas.erro && !epocas.dados) return <ErroDeCarga erro={epocas.erro} onTentar={epocas.recarregar} />;
-  if (!epocas.dados || !tipos.dados) return <Carregar />;
+  if (!epocas.dados || !tipos.dados || !ocupacao.dados) return <Carregar />;
+  const oc = ocupacao.dados;
   const passadas = epocas.dados.filter((e) => e.passada);
   const vistas = epocas.dados.filter((e) => !e.passada || verPassadas);
   return (
@@ -368,6 +530,9 @@ function Precos() {
                   </span>
                   <span className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
                     {e.precos.map((p) => <span key={p.tipo_id}>{p.tipo}: <span className="font-semibold tabular-nums">{kz(p.preco)}</span></span>)}
+                    {oc.epocas.filter((p) => p.epoca_id === e.id).map((p) => (
+                      <span key={`${p.tipo_id}-${p.pessoas}`}>{tipos.dados!.find((t) => t.id === p.tipo_id)?.nome}, {p.pessoas} pessoas: <span className="font-semibold tabular-nums">{kz(p.preco)}</span></span>
+                    ))}
                   </span>
                 </button>
               </li>
@@ -380,6 +545,14 @@ function Precos() {
           </button>
         )}
       </section>
+      <section className="space-y-2">
+        <h2 className="font-display text-lg font-bold">Preço por ocupação</h2>
+        <p className="text-sm text-muted">
+          O mesmo quarto pode ter um preço para 1 pessoa e outro para 2 ou mais, sem criar outro tipo de quarto. Escreve-se em
+          Gestão › Quartos, em cada tipo; numa época, o preço por ocupação escreve-se na própria época.
+        </p>
+        <CriancasContam ocupacao={oc} onMudar={ocupacao.setDados} />
+      </section>
       <section className="space-y-1">
         <h2 className="font-display text-lg font-bold">Preço combinado</h2>
         <p className="text-sm text-muted">
@@ -388,7 +561,7 @@ function Precos() {
         </p>
       </section>
       <Folha aberta={aberta !== null} titulo={aberta === "nova" ? "Nova época" : "Época"} onFechar={() => setAberta(null)}>
-        {aberta !== null && <FormEpoca epoca={aberta === "nova" ? null : aberta} tipos={tipos.dados} onFeito={(l) => { epocas.setDados(l); setAberta(null); }} />}
+        {aberta !== null && <FormEpoca epoca={aberta === "nova" ? null : aberta} tipos={tipos.dados} ocupacao={oc} onFeito={(l, o) => { epocas.setDados(l); if (o) ocupacao.setDados(o); setAberta(null); }} />}
       </Folha>
     </div>
   );

@@ -270,11 +270,12 @@ function FolhaAlterar({ c, onFeito }: { c: Conta; onFeito: () => void }) {
   useEffect(() => {
     if (!datasOk) return;
     let vivo = true;
-    api.disponibilidade(entrada, saida, c.id)
+    // As pessoas mudam o preço quando o tipo tem preço por ocupação.
+    const t = setTimeout(() => api.disponibilidade(entrada, saida, c.id, { adultos: Number(adultos) || 1, criancas: Number(criancas) || 0 })
       .then((d) => { if (vivo) { setDisp(d); setErroDisp(null); } })
-      .catch((e) => { if (vivo) setErroDisp(e instanceof Error ? e.message : String(e)); });
-    return () => { vivo = false; };
-  }, [entrada, saida, datasOk, c.id]);
+      .catch((e) => { if (vivo) setErroDisp(e instanceof Error ? e.message : String(e)); }), 250);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [entrada, saida, datasOk, c.id, adultos, criancas]);
   const pessoas = (Number(adultos) || 0) + (Number(criancas) || 0);
   const escolhido = disp?.find((d) => d.tipo_id === tipo) ?? null;
   const n = datasOk ? noites(entrada, saida) : 0;
@@ -426,7 +427,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
               <Linha nome="Preço" valor={kz(c.total)} />
               <ResumoPrecos precos={c.precos!} comDatas />
             </div>
-          ) : <Linha nome="Preço" valor={`${kz(c.preco_noite)} × ${c.noites} = ${kz(c.total)}`} />}
+          ) : <Linha nome="Preço" valor={`${kz(c.preco_noite)} × ${c.noites} = ${kz(c.total)}${c.precos?.[0]?.pessoas ? ` · preço de ${c.precos[0].pessoas} pessoas` : ""}`} />}
           {c.preco_combinado != null && <p className="py-2 text-sm text-muted">Preço combinado{c.preco_combinado_por ? ` por ${c.preco_combinado_por}` : ""}{c.preco_combinado_em ? ` a ${data(c.preco_combinado_em.slice(0, 10))}` : ""}.</p>}
           {c.caucao > 0 && <Linha nome="Caução por usar" valor={kz(c.caucao)} />}
         </div>

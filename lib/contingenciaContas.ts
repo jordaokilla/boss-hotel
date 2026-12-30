@@ -4,7 +4,7 @@
 // O mesmo molde do BOSS Restaurante (lib/contingenciaContas.ts lá), com as linhas da estadia de hotel._linhas.
 
 /** Um troço de noites com o mesmo preço (hotel._estadia): `liquido` é o preço da noite sem IVA. */
-export interface Segmento { de: string; noites: number; preco: number; liquido: number; epoca: string | null }
+export interface Segmento { de: string; noites: number; preco: number; liquido: number; epoca: string | null; pessoas?: number }
 
 /** Um extra da conta do quarto (hotel.conta_linhas não anuladas), com o preço sem IVA. */
 export interface Extra { product_id: string | null; descricao: string; quantidade: number; preco: number; taxa: number; isencao: string | null }
@@ -92,7 +92,7 @@ export function linhasDaEstadia(e: EstadiaCopia, noites: number, regimeSemIva: s
   for (const s of e.noites) {
     if (falta <= 0) break;
     const q = Math.min(falta, s.noites);
-    const nome = `Alojamento · ${e.tipo}${e.quarto ? ` · quarto ${e.quarto}` : ""}${s.epoca ? ` · ${s.epoca}` : ""} (${dataPt(s.de)} a ${dataPt(somaDias(s.de, q))})`;
+    const nome = `Alojamento · ${e.tipo}${s.pessoas ? ` · ${s.pessoas} pessoas` : ""}${e.quarto ? ` · quarto ${e.quarto}` : ""}${s.epoca ? ` · ${s.epoca}` : ""} (${dataPt(s.de)} a ${dataPt(somaDias(s.de, q))})`;
     linhas.push(...linha(e.product_id, nome, q, s.liquido, e.taxa, e.isencao, regimeSemIva));
     falta -= q;
   }

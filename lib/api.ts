@@ -2,7 +2,7 @@
 import { supabase, supabasePublico } from "./supabase";
 import { marcarLigado, marcarSemRede } from "./sem-rede/ligacao";
 import type {
-  Cliente, Conta, Epoca, Disponibilidade, DisponibilidadePublica, Eu, Fecho, FechoGuardado, Forma, Hospede, HotelPublico, Mapa,
+  Cliente, Conta, Epoca, Disponibilidade, DisponibilidadePublica, Eu, Fecho, FechoGuardado, Forma, Hospede, HotelPublico, Mapa, Ocupacao,
   ItemVerificacao, EstadoItem, RespostaSemRede, CopiaReservas, AvisoSemRede, MembroEquipa, Origem, Painel, ProblemasAbertos, VerificacoesDoDia, Papel, SaldosPorPagar, PedidoFeito, ProdutoBoss, Quarto, QuartoLimpeza, Reserva, TipoQuarto, Limpeza, DocIdent,
 } from "./tipos";
 
@@ -127,10 +127,25 @@ export const api = {
     rpc<Epoca[]>("epoca_guardar", { p }),
   epocaApagar: (id: string) => rpc<Epoca[]>("epoca_apagar", { p_epoca: id }),
 
+  // --- preços por ocupação (só o gerente muda; a recepção vê)
+  ocupacao: () => rpc<Ocupacao>("ocupacao"),
+  /** Substitui a tabela do tipo (ou, com `epoca`, a desse tipo nessa época). Preço vazio = sem preço para essa ocupação. */
+  ocupacaoGuardar: (tipo: string, precos: { pessoas: number; preco: number | null }[], epoca?: string | null) =>
+    rpc<Ocupacao>("ocupacao_guardar", { p_tipo: tipo, p_precos: precos, p_epoca: epoca ?? null }),
+  criancasContamGuardar: (valor: boolean) => rpc<Ocupacao>("criancas_contam_guardar", { p_valor: valor }),
+  /** Junta o tipo `de` (que usa os quartos de `para`) ao `para`, como o preço de `pessoas`. */
+  tipoJuntar: (de: string, para: string, pessoas: number) =>
+    rpc<{ reservas: number; de: string; para: string; pessoas: number; ocupacao: Ocupacao }>("tipo_juntar", { p_de: de, p_para: para, p_pessoas: pessoas }),
+
   // --- reservas
   /** Com `excepto` (a reserva que se está a alterar), os lugares dessa reserva contam como livres. */
-  disponibilidade: (entrada: string, saida: string, excepto?: string | null) =>
-    rpc<Disponibilidade[]>("disponibilidade", excepto ? { p_entrada: entrada, p_saida: saida, p_excepto: excepto } : { p_entrada: entrada, p_saida: saida }),
+  /** Com `pessoas`, o preço é o dessa ocupação; sem elas, o da reserva que se altera (ou o de 1 pessoa). */
+  disponibilidade: (entrada: string, saida: string, excepto?: string | null, pessoas?: { adultos: number; criancas: number } | null) =>
+    rpc<Disponibilidade[]>("disponibilidade", {
+      p_entrada: entrada, p_saida: saida,
+      ...(excepto ? { p_excepto: excepto } : {}),
+      ...(pessoas ? { p_adultos: pessoas.adultos, p_criancas: pessoas.criancas } : {}),
+    }),
   hospedes: (texto: string) => rpc<Hospede[]>("hospedes_procurar", { p_texto: texto }),
   reservaGuardar: (p: DadosReserva) => rpc<Reserva>("reserva_guardar", { p }),
   reservaQuarto: (reserva: string, quarto: string | null) => rpc<Reserva>("reserva_quarto", { p_reserva: reserva, p_quarto: quarto }),
