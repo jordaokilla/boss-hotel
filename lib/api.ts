@@ -2,7 +2,7 @@
 import { supabase, supabasePublico } from "./supabase";
 import { marcarLigado, marcarSemRede } from "./sem-rede/ligacao";
 import type {
-  CancelamentoPrevisto, RegraCancelamento, Cliente, Conta, Epoca, Disponibilidade, DisponibilidadePublica, Eu, Fecho, FechoGuardado, Forma, Hospede, HotelPublico, Mapa,
+  CancelamentoPrevisto, RegraCancelamento, Cliente, Conta, CreditoEmpresa, EmpresaDetalhe, Epoca, Disponibilidade, DisponibilidadePublica, Eu, Fecho, FechoGuardado, Forma, Hospede, HotelPublico, Mapa,
   ItemVerificacao, EstadoItem, RespostaSemRede, CopiaReservas, AvisoSemRede, MembroEquipa, Origem, Painel, ProblemasAbertos, VerificacoesDoDia, Papel, SaldosPorPagar, PedidoFeito, ProdutoBoss, Quarto, QuartoLimpeza, Reserva, TipoQuarto, Limpeza, DocIdent,
   AlertaHospede, AvaliacaoGuardada, DadosAvaliacao, NivelAlerta,
 } from "./tipos";
@@ -167,6 +167,19 @@ export const api = {
   contaAnular: (linha: string, motivo: string) => rpc<Conta>("conta_anular", { p_linha: linha, p_motivo: motivo }),
   clientes: (texto?: string) => rpc<Cliente[]>("clientes", { p_texto: texto ?? null }),
   checkout: (reserva: string, p: { forma?: Forma | null; cliente_id?: string | null; a_credito?: boolean }) => rpc<Conta>("checkout", { p_reserva: reserva, p }),
+
+  // --- empresas que pagam a estadia e o limite de crédito (migração 20270762090000_hotel_empresas_credito.sql)
+  /** O crédito de uma empresa (o que deve + estadias em curso), contando com a reserva se vier. */
+  empresaCredito: (cliente: string, reserva?: string | null) => rpc<CreditoEmpresa>("empresa_credito", { p_cliente: cliente, p_reserva: reserva ?? null }),
+  /** A empresa que paga a reserva e o crédito dela com esta estadia (null sem empresa). */
+  reservaEmpresa: (reserva: string) => rpc<CreditoEmpresa | null>("reserva_empresa", { p_reserva: reserva }),
+  /** Põe (ou tira, com null) a empresa que paga; o hóspede fica ligado a ela. */
+  reservaEmpresaDefinir: (reserva: string, cliente: string | null) => rpc<CreditoEmpresa | null>("reserva_empresa_definir", { p_reserva: reserva, p_cliente: cliente }),
+  /** A empresa com que o hóspede ficou da última vez. */
+  hospedeEmpresa: (hospede: string) => rpc<CreditoEmpresa | null>("hospede_empresa", { p_hospede: hospede }),
+  empresas: () => rpc<CreditoEmpresa[]>("empresas"),
+  empresa: (cliente: string) => rpc<EmpresaDetalhe>("empresa", { p_cliente: cliente }),
+  empresaLimite: (cliente: string, limite: number | null) => rpc<CreditoEmpresa>("empresa_limite", { p_cliente: cliente, p_limite: limite }),
 
   // --- lista negra: avaliar hóspedes e avisar quando voltam (só gerente e recepção)
   /** Os avisos para uma reserva, um hóspede ou os dados que se estão a escrever (nome, documento, telefone, email). */
