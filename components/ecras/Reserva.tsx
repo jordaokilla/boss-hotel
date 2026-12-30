@@ -592,12 +592,13 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
             {c.linhas.map((l, k) => (
               <li key={l.id ?? `noites-${k}`} className="flex items-center justify-between gap-3 py-3">
                 <span className="min-w-0 text-[15px]">
-                  <span className="block">{l.id ? `${quantidade(l.quantidade)} × ${l.origem === "restaurante" ? l.descricao.replace(/^Restaurante · /, "") : l.descricao}` : `${l.descricao.split(" (")[0]} · ${plural(l.quantidade, "noite", "noites")}`}</span>
+                  <span className="block">{l.id ? `${quantidade(l.quantidade)} × ${l.origem === "restaurante" ? l.descricao.replace(/^Restaurante · /, "") : l.origem === "lavandaria" ? l.descricao.replace(/^Lavandaria · /, "") : l.descricao}` : `${l.descricao.split(" (")[0]} · ${plural(l.quantidade, "noite", "noites")}`}</span>
                   {l.origem === "restaurante" && <span className="pill mt-1">Restaurante</span>}
+                  {l.origem === "lavandaria" && <span className="pill mt-1">Lavandaria</span>}
                 </span>
                 <span className="flex shrink-0 items-center gap-2 tabular-nums">
                   {kz(l.total)}
-                  {l.id && eu.papel === "gerente" && l.origem !== "restaurante" && (
+                  {l.id && eu.papel === "gerente" && l.origem !== "restaurante" && l.origem !== "lavandaria" && (
                     <button type="button" className="rounded-lg p-1.5 text-muted hover:text-danger" aria-label={`Anular ${l.descricao}`} onClick={async () => {
                       const m = window.prompt("Motivo da anulação");
                       if (m) feito(await a.fazer(() => api.contaAnular(l.id!, m)));

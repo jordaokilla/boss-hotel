@@ -164,8 +164,9 @@ export interface LinhaConta {
   isencao: string | null;
   total: number;
   lancado_em?: string;
-  /** «restaurante»: veio do BOSS Restaurante (conta do quarto); só o gerente do restaurante a devolve. */
-  origem?: "hotel" | "restaurante";
+  /** «restaurante»: veio do BOSS Restaurante (conta do quarto); só o gerente do restaurante a devolve.
+   *  «lavandaria»: veio do BOSS Lavandaria; só o gerente da lavandaria a tira da conta (lá, com o hóspede em casa). */
+  origem?: "hotel" | "restaurante" | "lavandaria";
 }
 
 export type PapelDocumento = "caucao" | "recibo_caucao" | "factura" | "nota_credito" | "devolucao" | "recibo";
