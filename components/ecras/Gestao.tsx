@@ -15,6 +15,7 @@ import { Folha } from "@/components/Folha";
 import { Erro, ErroDeCarga, LimpezaPill, useAccao, useCarga } from "@/components/comum";
 import { lerKz } from "@/components/Precos";
 import { ListaParaConferir } from "@/components/ParaConferir";
+import { Empresas } from "@/components/ecras/Empresas";
 import { RegraCancelamento } from "@/components/RegraCancelamento";
 import { FormAvaliar, MarcaAlerta } from "@/components/AlertaHospede";
 
@@ -695,7 +696,7 @@ function ListaNegra() {
   );
 }
 
-const ABAS = { conferir: "Para conferir", hotel: "Hotel", online: "Reserva online", quartos: "Quartos", precos: "Preços", verificacao: "Verificação", "lista-negra": "Lista negra", equipa: "Equipa", "sem-internet": "Sem internet" } as const;
+const ABAS = { conferir: "Para conferir", hotel: "Hotel", online: "Reserva online", quartos: "Quartos", precos: "Preços", empresas: "Empresas", verificacao: "Verificação", "lista-negra": "Lista negra", equipa: "Equipa", "sem-internet": "Sem internet" } as const;
 type Aba = keyof typeof ABAS;
 
 function Gestao({ eu }: { eu: Eu }) {
@@ -721,6 +722,7 @@ function Gestao({ eu }: { eu: Eu }) {
       {aba === "online" && <ReservaOnline eu={eu} />}
       {aba === "quartos" && <Quartos />}
       {aba === "precos" && <Precos />}
+      {aba === "empresas" && <Empresas />}
       {aba === "verificacao" && <Verificacao />}
       {aba === "lista-negra" && <ListaNegra />}
       {aba === "equipa" && <Equipa eu={eu} />}

@@ -253,6 +253,37 @@ export interface ProdutoBoss { product_id: string; nome: string; categoria: stri
 
 export interface Cliente { id: string; nome: string; nif: string | null; consumidor_final: boolean }
 
+/** Situação do crédito de uma empresa: sem limite, dentro, perto (80 %) ou acima do limite. Passar avisa, não bloqueia. */
+export type EstadoCredito = "sem_limite" | "ok" | "perto" | "passa";
+
+/** O crédito de uma empresa (cliente do BOSS com NIF): o que deve, as estadias em curso e, se pedida, esta estadia. */
+export interface CreditoEmpresa {
+  id: string;
+  nome: string;
+  nif: string | null;
+  limite: number | null;
+  em_divida: number;
+  facturas_por_pagar: number;
+  em_curso: number;
+  estadias_em_curso: number;
+  esta_estadia: number;
+  total: number;
+  disponivel: number | null;
+  estado: EstadoCredito;
+  /** Só em Gestão › Empresas. */
+  em_casa?: number;
+  por_chegar?: number;
+  estadias_12_meses?: number;
+  hospedes?: number;
+}
+
+export interface EmpresaDetalhe extends CreditoEmpresa {
+  /** Os hóspedes ligados a esta empresa neste hotel. */
+  pessoas: { id: string; nome: string; telefone: string | null; email: string | null }[];
+  reservas: { id: string; numero: number; estado: EstadoReserva; entrada: string; saida: string; hospede: string; quarto: string | null; por_pagar: number | null }[];
+  facturas: { id: string; numero: string; data: string; vencimento: string | null; total: number; por_pagar: number; public_token: string | null }[];
+}
+
 export interface QuartoLimpeza {
   id: string;
   nome: string;
