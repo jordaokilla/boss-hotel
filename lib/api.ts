@@ -3,7 +3,7 @@ import { supabase, supabasePublico } from "./supabase";
 import { marcarLigado, marcarSemRede } from "./sem-rede/ligacao";
 import type {
   CancelamentoPrevisto, RegraCancelamento, Cliente, Conta, CreditoEmpresa, EmpresaDetalhe, Epoca, Disponibilidade, DisponibilidadePublica, Eu, Fecho, FechoGuardado, Forma, Hospede, HotelPublico, Mapa,
-  ItemVerificacao, EstadoItem, RespostaSemRede, CopiaReservas, AvisoSemRede, MembroEquipa, Origem, Painel, ProblemasAbertos, VerificacoesDoDia, Papel, SaldosPorPagar, PedidoFeito, ProdutoBoss, Quarto, QuartoLimpeza, Reserva, TipoQuarto, Limpeza, DocIdent,
+  ItemVerificacao, EstadoItem, RespostaSemRede, CopiaReservas, AvisoSemRede, MembroEquipa, Ocorrencia, Ocorrencias, Origem, Painel, ProblemasAbertos, VerificacoesDoDia, Papel, SaldosPorPagar, PedidoFeito, ProdutoBoss, Quarto, QuartoLimpeza, Reserva, TipoQuarto, Limpeza, DocIdent,
   AlertaHospede, AvaliacaoGuardada, DadosAvaliacao, NivelAlerta,
 } from "./tipos";
 
@@ -215,7 +215,17 @@ export const api = {
   /** Hóspedes em casa com conta por pagar se saíssem hoje (o mesmo valor da conta do quarto). */
   saldosPorPagar: () => rpc<SaldosPorPagar>("saldos_por_pagar"),
   fecho: (dia?: string | null) => rpc<Fecho>("fecho", { p_dia: dia ?? null }),
-  fechoFechar: (dia?: string | null, nota?: string | null) => rpc<Fecho>("fecho_fechar", { p_dia: dia ?? null, p_nota: nota ?? null }),
+  /** `contado`: o numerário contado na caixa (sem o fundo de troco); a diferença fica gravada e, se houver, vai ao gerente. */
+  fechoFechar: (dia?: string | null, nota?: string | null, contado?: number | null) =>
+    rpc<Fecho>("fecho_fechar", { p_dia: dia ?? null, p_nota: nota ?? null, p_contado: contado ?? null }),
+
+  // --- para conferir (só o gerente): o rasto das operações que podem esconder dinheiro
+  ocorrencias: (todas = false) => rpc<Ocorrencias>("ocorrencias", { p_todas: todas, p_dias: 30 }),
+  ocorrenciaConferir: (id: string, nota?: string | null) => rpc<Ocorrencia>("ocorrencia_conferir", { p_id: id, p_nota: nota ?? null }),
+  /** Até quanto (%) a recepção baixa o preço combinado abaixo da tabela; abaixo disso, só o gerente. */
+  descontoMaxGuardar: (valor: number) => rpc<Ocorrencias>("desconto_max_guardar", { p_valor: valor }),
+  /** A limpeza (ou a recepção) diz que um quarto sem hóspede no sistema foi usado: o gerente é avisado. */
+  limpezaUso: (quarto: string, nota?: string | null) => rpc<{ ok: boolean; quarto: string }>("limpeza_uso", { p_quarto: quarto, p_nota: nota ?? null }),
   fechos: () => rpc<FechoGuardado[]>("fechos"),
 
   // --- sem internet (cada envio leva o número único dado no aparelho; repetir não faz duas vezes)

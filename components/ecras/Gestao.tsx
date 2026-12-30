@@ -14,6 +14,7 @@ import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
 import { Erro, ErroDeCarga, LimpezaPill, useAccao, useCarga } from "@/components/comum";
 import { lerKz } from "@/components/Precos";
+import { ListaParaConferir } from "@/components/ParaConferir";
 import { Empresas } from "@/components/ecras/Empresas";
 import { RegraCancelamento } from "@/components/RegraCancelamento";
 import { FormAvaliar, MarcaAlerta } from "@/components/AlertaHospede";
@@ -388,7 +389,8 @@ function Precos() {
         <h2 className="font-display text-lg font-bold">Preço combinado</h2>
         <p className="text-sm text-muted">
           Para um hóspede ou uma empresa com um preço acordado, a recepção escreve o «Preço combinado por noite» ao fazer ou alterar a
-          reserva. Fica registado quem o combinou e vale para todas as noites dessa reserva.
+          reserva. Fica registado quem o combinou e vale para todas as noites dessa reserva. Um preço abaixo da tabela fica em «Para
+          conferir»; a recepção só baixa até ao desconto máximo que escolher nesse separador.
         </p>
       </section>
       <Folha aberta={aberta !== null} titulo={aberta === "nova" ? "Nova época" : "Época"} onFechar={() => setAberta(null)}>
@@ -557,6 +559,66 @@ function SemInternet() {
   );
 }
 
+/** O rasto das operações que podem esconder dinheiro (preços abaixo da tabela, cauções devolvidas, anulações…). */
+function ParaConferir() {
+  const [todas, setTodas] = useState(false);
+  const { dados, erro, recarregar, setDados } = useCarga(() => api.ocorrencias(todas), [todas]);
+  const [limite, setLimite] = useState<string | null>(null);
+  const a = useAccao();
+  if (erro && !dados) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
+  if (!dados) return <Carregar />;
+  const valorLimite = limite ?? String(dados.desconto_max_recepcao).replace(".", ",");
+  return (
+    <div className="max-w-2xl space-y-5">
+      <section className="space-y-2">
+        <h2 className="font-display text-lg font-bold">Para conferir ({dados.por_conferir})</h2>
+        <p className="text-sm text-muted">
+          Tudo o que pode esconder dinheiro fica aqui, com quem fez, quando e quanto: preços combinados abaixo da tabela, cauções
+          devolvidas, check-outs a crédito ou antes do previsto, lançamentos anulados, facturas sem internet que não batem com a conta,
+          quartos usados sem hóspede e diferenças na caixa. Confira cada um e marque-o. Os mais graves chegam também por aviso no telemóvel.
+        </p>
+        <div className="flex gap-1.5" role="tablist">
+          <button type="button" role="tab" aria-selected={!todas} className={`tab ${!todas ? "tab-on" : ""}`} onClick={() => setTodas(false)}>Por conferir</button>
+          <button type="button" role="tab" aria-selected={todas} className={`tab ${todas ? "tab-on" : ""}`} onClick={() => setTodas(true)}>Últimos 30 dias</button>
+        </div>
+        {dados.lista.length === 0 ? (
+          <p className="card p-4 text-sm text-muted">{todas ? "Nada nos últimos 30 dias." : "Nada por conferir. Está tudo em dia."}</p>
+        ) : (
+          <ListaParaConferir lista={dados.lista} podeConferir onConferida={(o) => setDados({
+            ...dados,
+            por_conferir: Math.max(0, dados.por_conferir - 1),
+            lista: todas ? dados.lista.map((x) => (x.id === o.id ? o : x)) : dados.lista.filter((x) => x.id !== o.id),
+          })} />
+        )}
+      </section>
+      <section className="card space-y-3 p-5">
+        <h2 className="font-display text-lg font-bold">Desconto máximo da recepção</h2>
+        <p className="text-sm text-muted">
+          Até quanto abaixo da tabela a recepção pode pôr o preço combinado de uma reserva. Abaixo disso, só um gerente. Com 0 %, só os
+          gerentes combinam preços abaixo da tabela.
+        </p>
+        <form className="flex flex-wrap items-end gap-2" onSubmit={async (e) => {
+          e.preventDefault();
+          const n = Number(valorLimite.replace(",", "."));
+          if (!Number.isFinite(n)) { a.setErro("Indique uma percentagem de 0 a 100."); return; }
+          const r = await a.fazer(() => api.descontoMaxGuardar(Math.round(n * 10) / 10));
+          if (r) { setDados({ ...dados, desconto_max_recepcao: r.desconto_max_recepcao }); setLimite(null); }
+        }}>
+          <label className="space-y-1.5">
+            <span className="block text-sm font-semibold">Percentagem</span>
+            <span className="flex items-center gap-2">
+              <input className="field w-28 tabular-nums" inputMode="decimal" value={valorLimite} onChange={(e) => setLimite(e.target.value)} aria-label="Desconto máximo da recepção em percentagem" />
+              <span className="text-muted">%</span>
+            </span>
+          </label>
+          <button type="submit" className="btn btn-primary" disabled={a.ocupado || limite === null}>{a.ocupado ? "A guardar…" : "Guardar"}</button>
+        </form>
+        <Erro texto={a.erro} />
+      </section>
+    </div>
+  );
+}
+
 /** Os hóspedes avaliados com «Atenção» ou «Lista negra» em qualquer hotel da empresa. Só o gerente retira. */
 function ListaNegra() {
   const [texto, setTexto] = useState("");
@@ -634,7 +696,7 @@ function ListaNegra() {
   );
 }
 
-const ABAS = { hotel: "Hotel", online: "Reserva online", quartos: "Quartos", precos: "Preços", empresas: "Empresas", verificacao: "Verificação", "lista-negra": "Lista negra", equipa: "Equipa", "sem-internet": "Sem internet" } as const;
+const ABAS = { conferir: "Para conferir", hotel: "Hotel", online: "Reserva online", quartos: "Quartos", precos: "Preços", empresas: "Empresas", verificacao: "Verificação", "lista-negra": "Lista negra", equipa: "Equipa", "sem-internet": "Sem internet" } as const;
 type Aba = keyof typeof ABAS;
 
 function Gestao({ eu }: { eu: Eu }) {
@@ -656,6 +718,7 @@ function Gestao({ eu }: { eu: Eu }) {
           <RegraCancelamento />
         </div>
       )}
+      {aba === "conferir" && <ParaConferir />}
       {aba === "online" && <ReservaOnline eu={eu} />}
       {aba === "quartos" && <Quartos />}
       {aba === "precos" && <Precos />}

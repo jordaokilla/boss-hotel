@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { AlertTriangle, BedDouble, ClipboardCheck, CloudOff } from "lucide-react";
+import { AlertTriangle, BedDouble, ClipboardCheck, CloudOff, UserX } from "lucide-react";
 import { api } from "@/lib/api";
 import { CHAVES, comPendentesLimpeza, marcarLimpeza } from "@/lib/semRede";
 import { useFila } from "@/lib/sem-rede/react";
@@ -39,6 +39,8 @@ function Limpeza({ eu }: { eu: Eu }) {
   const [todos, setTodos] = useState(false);
   const [aVerificar, setAVerificar] = useState<QuartoLimpeza | null>(null);
   const [feito, setFeito] = useState<string | null>(null);
+  const [usado, setUsado] = useState<QuartoLimpeza | null>(null);
+  const [notaUso, setNotaUso] = useState("");
   if (erro && !daBase) return <ErroDeCarga erro={erro} onTentar={recarregar} />;
   if (!daBase) return <Carregar />;
   // O que a pessoa marcou sem internet aparece já na lista, com «por enviar».
@@ -132,6 +134,12 @@ function Limpeza({ eu }: { eu: Eu }) {
                     {x.nome}
                   </button>
                 ))}
+                {!q.ocupado && q.limpeza !== "fora_servico" && !q.por_enviar && (
+                  <button type="button" disabled={a.ocupado} className="btn btn-ghost btn-sm min-h-11"
+                    onClick={() => { setFeito(null); a.setErro(null); setNotaUso(""); setUsado(q); }}>
+                    <UserX size={15} aria-hidden />Foi usado sem hóspede
+                  </button>
+                )}
               </div>
             </li>
           );
@@ -153,6 +161,31 @@ function Limpeza({ eu }: { eu: Eu }) {
               setAVerificar(null);
             }}
           />
+        )}
+      </Folha>
+      <Folha aberta={usado !== null} titulo={usado ? `Quarto ${usado.nome} usado sem hóspede` : ""} onFechar={() => setUsado(null)}>
+        {usado && (
+          <form className="space-y-4" onSubmit={async (e) => {
+            e.preventDefault();
+            const r = await a.fazer(() => api.limpezaUso(usado.id, notaUso));
+            if (!r) return;
+            const nome = usado.nome;
+            setUsado(null);
+            setFeito(`Obrigado. O gerente foi avisado de que o quarto ${nome} foi usado sem hóspede no sistema. O quarto ficou por limpar.`);
+            recarregar();
+          }}>
+            <p className="text-[15px]">
+              Use quando encontrar o quarto usado (cama desfeita, toalhas, lixo, pertences) e o sistema diz que ninguém lá está.
+              O gerente recebe um aviso no telemóvel e o quarto passa a «por limpar».
+            </p>
+            <label className="block space-y-1.5">
+              <span className="text-sm font-semibold">O que encontrou (opcional)</span>
+              <textarea className="field" rows={3} maxLength={300} placeholder="Por exemplo: cama desfeita, duas toalhas usadas, mala no armário"
+                value={notaUso} onChange={(e) => setNotaUso(e.target.value)} />
+            </label>
+            <Erro texto={a.erro} />
+            <button type="submit" className="btn btn-strong w-full" disabled={a.ocupado}>{a.ocupado ? "A avisar…" : "Avisar o gerente"}</button>
+          </form>
         )}
       </Folha>
     </div>

@@ -408,7 +408,38 @@ export interface Fecho {
   ja_fechado: boolean;
   fechado?: boolean;
   nao_compareceram_n?: number;
+  /** Numerário que devia estar na caixa: recebido em numerário menos o devolvido (sem o fundo de troco). */
+  numerario_esperado?: number;
+  numerario_contado?: number | null;
+  diferenca?: number | null;
+  /** O que ficou para o gerente conferir neste dia (preços abaixo da tabela, cauções devolvidas, anulações…). */
+  para_conferir?: Ocorrencia[];
+  por_conferir_total?: number;
 }
+
+export type TipoOcorrencia =
+  | "limite_desconto" | "preco_abaixo" | "caucao_devolvida" | "a_credito" | "saida_antecipada" | "conta_anulada" | "sem_internet" | "quarto_usado" | "caixa_diferenca";
+
+/** Uma operação que o gerente confere (hotel.ocorrencias): quem fez, quando e quanto. */
+export interface Ocorrencia {
+  id: string;
+  tipo: TipoOcorrencia;
+  texto: string;
+  valor: number | null;
+  feito_em: string;
+  feito_por: string | null;
+  reserva_id: string | null;
+  reserva_numero: number | null;
+  hospede: string | null;
+  quarto: string | null;
+  conferido_em: string | null;
+  conferido_por: string | null;
+  nota: string | null;
+  /** Feita por quem está a ver e que não a pode conferir (um gerente da equipa não confere as suas; o dono sim). */
+  minha: boolean;
+}
+
+export interface Ocorrencias { desconto_max_recepcao: number; por_conferir: number; lista: Ocorrencia[] }
 
 export interface FechoGuardado { dia: string; resumo: Fecho & { nao_compareceram_n?: number }; nota: string | null; fechado_em: string; por: string | null }
 
