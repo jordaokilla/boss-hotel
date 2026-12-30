@@ -66,6 +66,13 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   «Avariado»; Gestão › Verificação) por `hotel.limpeza_verificar`. Os problemas ficam por resolver até a recepção ou o
   gerente os marcarem como resolvidos (ou até uma verificação seguinte dizer «OK») e aparecem em `/verificacoes` e no
   ecrã Hoje. O relatório do dia é só do gerente.
+- Lista negra de hóspedes (migração `20270761090000_hotel_lista_negra.sql`, `components/AlertaHospede.tsx`): a recepção
+  ou o gerente avaliam um hóspede na reserva («Atenção» ou «Lista negra», motivos e o que aconteceu). Quando a mesma
+  pessoa volta a qualquer hotel da empresa, o BOSS avisa (nunca impede) pelo número do documento, pelo telefone (últimos
+  9 algarismos), pelo email ou, como aviso fraco, pelo mesmo nome completo: na nova reserva, na reserva, no check-in (o
+  BI escrito), em Hoje, nas Reservas e nos Pedidos online (`alertas_reservas`, sem os avisos só pelo nome). Só o gerente
+  vê a lista inteira, regista alguém sem reserva e retira (com motivo; fica guardada). A limpeza nunca vê nada. Os avisos
+  vêm de funções novas, chamadas ao lado das outras; sem internet não há avisos. Provas em `base-de-testes/lista-negra/`.
 - Português de Angola formal, com palavras simples.
 - As provas da base correm em `base-de-testes/provas_*.mjs`, contra a base de testes (`01c_facturacao_credito.sql`
   traz para lá as regras de recibos e notas de crédito da produção).

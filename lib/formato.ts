@@ -73,3 +73,15 @@ export function hora(iso: string | null | undefined): string {
 }
 
 export const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+
+export const NIVEL_ALERTA = { atencao: "Atenção", lista_negra: "Lista negra" } as const;
+export const MOTIVO_ALERTA = {
+  danos: "Danos no quarto",
+  nao_pagou: "Não pagou",
+  comportamento: "Mau comportamento",
+  barulho: "Barulho",
+  furto: "Furto",
+  fumar: "Fumou no quarto",
+  outro: "Outro",
+} as const;
+export const PELO_ALERTA = { hospede: "a ficha do hóspede", documento: "o número do documento", telefone: "o telefone", email: "o email", nome: "o nome" } as const;

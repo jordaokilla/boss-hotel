@@ -8,7 +8,7 @@ import { CHAVES, checkinSemRede, checkinsPorEnviar, facturaDaEstadia } from "@/l
 import { CheckoutSemRede, ImprimirSemInternet } from "@/components/CheckoutSemRede";
 import { useFila, useLigacao } from "@/lib/sem-rede/react";
 import { DOC_IDENT, DOCUMENTO, FORMA, ORIGEM, data, hojeEmLuanda, kz, noites, plural, quantidade, somaDias } from "@/lib/formato";
-import type { Cliente, Conta, DocIdent, Disponibilidade, Eu, Forma, ProdutoBoss, ResultadoCancelamento } from "@/lib/tipos";
+import type { AlertaHospede, Cliente, Conta, DocIdent, Disponibilidade, Eu, Forma, ProdutoBoss, ResultadoCancelamento } from "@/lib/tipos";
 import { CancelarReserva } from "@/components/CancelarReserva";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
@@ -16,6 +16,7 @@ import { ImprimirDocumento } from "@/components/ImprimirDocumento";
 import { ImprimirOuEnviar } from "@/components/ImprimirOuEnviar";
 import { AvisoCopia, Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
 import { CampoPrecoCombinado, ResumoPrecos, lerKz } from "@/components/Precos";
+import { AvisoHospede, FormAvaliar, useAlertas } from "@/components/AlertaHospede";
 
 const FORMAS = (Object.keys(FORMA) as Forma[]).map((f) => ({ v: f, nome: FORMA[f] }));
 
@@ -118,6 +119,8 @@ function FolhaCheckin({ c, disp, semRede, onFeito }: { c: Conta; disp: Disponibi
   const [porLimpar, setPorLimpar] = useState<string | null>(null);
   const a = useAccao();
   const livres = quartosLivres(disp);
+  // O documento escrito agora pode ser de alguém da lista negra com outro nome ou outro telefone.
+  const doDocumento = useAlertas(!semRede && doc.trim().length >= 5 ? { reserva: c.id, documento: doc } : null).filter((x) => x.pelo.includes("documento"));
   const enviar = async (mesmo: boolean) => {
     setPorLimpar(null);
     if (semRede) {
@@ -166,6 +169,7 @@ function FolhaCheckin({ c, disp, semRede, onFeito }: { c: Conta; disp: Disponibi
         <div><label className="field-label" htmlFor="ci-nasc">Nascimento</label><input id="ci-nasc" type="date" className="field" value={nasc} onChange={(e) => setNasc(e.target.value)} /></div>
       </div>
       <div><label className="field-label" htmlFor="ci-morada">Morada (opcional)</label><input id="ci-morada" className="field" value={morada} onChange={(e) => setMorada(e.target.value)} maxLength={300} /></div>
+      <AvisoHospede alertas={doDocumento} />
       {porLimpar && (
         <div className="rounded-xl bg-accent-soft p-3 text-sm text-accent-text" role="alert">
           <p className="font-semibold">{porLimpar}</p>
@@ -374,7 +378,10 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
   const ligado = useLigacao();
   const fila = useFila();
   const [checkinGuardado, setCheckinGuardado] = useState(false);
-  const [folha, setFolha] = useState<null | "caucao" | "checkin" | "extra" | "checkout" | "cancelar" | "recusar" | "saida" | "quarto" | "alterar">(null);
+  const [folha, setFolha] = useState<null | "caucao" | "checkin" | "extra" | "checkout" | "cancelar" | "recusar" | "saida" | "quarto" | "alterar" | "avaliar">(null);
+  const alertasDaReserva = useAlertas(c ? { reserva: id } : null);
+  const [alertasNovos, setAlertasNovos] = useState<AlertaHospede[] | null>(null);
+  const [avaliado, setAvaliado] = useState(false);
   const [motivo, setMotivo] = useState("");
   const [cancelada, setCancelada] = useState<ResultadoCancelamento | null>(null);
   const [novaSaida, setNovaSaida] = useState("");
@@ -406,6 +413,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
           Check-in de {c.hospede.nome} guardado neste aparelho. Segue para o BOSS quando a internet voltar; se a reserva tiver mudado entretanto, aparece um aviso em Hoje.
         </p>
       )}
+      <AvisoHospede alertas={alertasNovos ?? alertasDaReserva} />
       <div className="card space-y-3 p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -591,6 +599,18 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
         </section>
       )}
 
+      {!semRede && (
+        <section className="space-y-2 pt-1">
+          {avaliado && <p className="rounded-xl bg-success-soft px-4 py-3 text-sm font-medium text-success" role="status">Avaliação guardada. Se {c.hospede.nome} voltar, a recepção recebe o aviso.</p>}
+          <button type="button" className="btn btn-ghost btn-sm w-full" onClick={() => setFolha("avaliar")}>
+            {c.estado === "pendente" || c.estado === "confirmada" ? "Avisar sobre este hóspede (lista negra)" : "Avaliar o hóspede (lista negra)"}
+          </button>
+        </section>
+      )}
+
+      <Folha aberta={folha === "avaliar"} titulo="Avaliar o hóspede" onFechar={() => setFolha(null)}>
+        {folha === "avaliar" && <FormAvaliar reserva={c.id} nome={c.hospede.nome} onFeito={(l) => { setAlertasNovos(l); setAvaliado(true); setFolha(null); }} />}
+      </Folha>
       <Folha aberta={folha === "caucao"} titulo="Receber caução" onFechar={() => setFolha(null)}><FolhaCaucao c={c} onFeito={feito} /></Folha>
       <Folha aberta={folha === "checkin"} titulo="Check-in" onFechar={() => setFolha(null)}><FolhaCheckin c={c} disp={disp} semRede={semRede} onFeito={(r, guardado) => { feito(r); setCheckinGuardado(!!guardado); }} /></Folha>
       <Folha aberta={folha === "extra"} titulo="Lançar na conta" onFechar={() => setFolha(null)}><FolhaExtra c={c} onFeito={feito} /></Folha>
