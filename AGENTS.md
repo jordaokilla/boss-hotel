@@ -40,6 +40,17 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   tipo dá o preço de hoje a todas, o check-out antecipado corta os troços. A conta e a factura têm uma linha de
   alojamento por troço, e o total da reserva (`_estadia_total`) é a soma dessas linhas, igual à factura. `reserva_guardar`
   sem a chave `preco_combinado` mantém o que a reserva tiver. Provas em `base-de-testes/tarifas/`.
+- Multa por cancelamento tardio (migração `20270760090000_hotel_multa_cancelamento.sql`): cada hotel escolhe em
+  Gestão › Hotel › Cancelamentos (`components/RegraCancelamento.tsx`) o prazo para cancelar sem custo (horas antes da
+  hora do check-in do dia da chegada) e a parte da caução que fica como multa depois dele. A reserva guarda a regra do
+  dia em que foi feita (`reservas.cancelamento_horas/_multa`): as antigas ficam sem multa e mudar a regra não as muda.
+  A folha «Cancelar a reserva» (`components/CancelarReserva.tsx`) lê `cancelamento_previsto`; fora do prazo,
+  `reserva_cancelar` com `p_caucao = 'multa'` emite a Factura da multa, abate-a com NC sobre a caução (recibo com o
+  crédito) e devolve o resto. Devolver dinheiro é sempre do gerente (o resto depois da multa, ou tudo fora do prazo,
+  que dispensa a multa e fica quem e quando); a recepção pode ficar com a caução toda como multa ou mantê-la. Sem caução
+  não há multa. A página pública mostra a regra (`publico_cancelamento`, `lib/cancelamento.ts`). A lógica vive em
+  `hotel._reserva_cancelar_multa`: funciona por baixo do envoltório da correcção contra fraudes (#369), pela ordem
+  que for. Provas: appbossao `supabase/tests/hotel/20_provas_multa.sql` e `base-de-testes/multa/`.
 - A folha «Nova reserva» muda o endereço com `history.replaceState` (`mesmaPagina`) só enquanto se está em `/reservas`:
   ao abrir a reserva acabada de fazer, a folha fecha-se e não pode voltar a escrever `/reservas` por cima do endereço novo.
 - Reserva online: `/reservar/<código>` (sem login) e o mesmo formulário dentro do website do hotel com

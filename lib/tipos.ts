@@ -86,7 +86,17 @@ export interface Quarto {
 
 export interface Hospede { id: string; nome: string; telefone: string | null; email: string | null; documento?: string | null; nacionalidade?: string | null }
 
+/** O que a base fez ao cancelar (hotel.reserva_cancelar com a regra de cancelamento). */
+export interface ResultadoCancelamento {
+  multa: number;
+  factura_multa: string | null;
+  devolvido: number;
+  dispensada: boolean;
+}
+
 export interface Reserva {
+  /** Só na resposta de reserva_cancelar. */
+  cancelamento?: ResultadoCancelamento;
   id: string;
   numero: number;
   estado: EstadoReserva;
@@ -370,6 +380,30 @@ export interface Fecho {
 }
 
 export interface FechoGuardado { dia: string; resumo: Fecho & { nao_compareceram_n?: number }; nota: string | null; fechado_em: string; por: string | null }
+
+/** A regra de cancelamento do hotel (nulos: sem regra). */
+export interface RegraCancelamento {
+  horas: number | null;
+  multa_percentagem: number | null;
+  hora_entrada: string;
+}
+
+/** O que custa cancelar uma reserva agora (hotel.cancelamento_previsto). */
+export interface CancelamentoPrevisto {
+  /** A reserva tem regra (a do hotel no dia em que foi feita). */
+  regra: boolean;
+  horas: number | null;
+  multa_percentagem: number | null;
+  prazo: string | null;
+  /** «08/02/2027 às 14:00», na hora de Luanda. */
+  prazo_texto: string | null;
+  fora_do_prazo: boolean;
+  caucao: number;
+  /** O que fica de multa se se cancelar agora (0 dentro do prazo ou sem caução). */
+  multa: number;
+  devolver: number;
+  papel: Papel | null;
+}
 
 export interface HotelPublico {
   nome: string;
