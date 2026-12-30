@@ -13,6 +13,7 @@ import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
 import { Erro, ErroDeCarga, LimpezaPill, useAccao, useCarga } from "@/components/comum";
 import { lerKz } from "@/components/Precos";
+import { Empresas } from "@/components/ecras/Empresas";
 
 function DadosDoHotel({ eu }: { eu: Eu }) {
   const { recarregar } = useSessao();
@@ -553,7 +554,7 @@ function SemInternet() {
   );
 }
 
-const ABAS = { hotel: "Hotel", online: "Reserva online", quartos: "Quartos", precos: "Preços", verificacao: "Verificação", equipa: "Equipa", "sem-internet": "Sem internet" } as const;
+const ABAS = { hotel: "Hotel", online: "Reserva online", quartos: "Quartos", precos: "Preços", empresas: "Empresas", verificacao: "Verificação", equipa: "Equipa", "sem-internet": "Sem internet" } as const;
 type Aba = keyof typeof ABAS;
 
 function Gestao({ eu }: { eu: Eu }) {
@@ -577,6 +578,7 @@ function Gestao({ eu }: { eu: Eu }) {
       {aba === "online" && <ReservaOnline eu={eu} />}
       {aba === "quartos" && <Quartos />}
       {aba === "precos" && <Precos />}
+      {aba === "empresas" && <Empresas />}
       {aba === "verificacao" && <Verificacao />}
       {aba === "equipa" && <Equipa eu={eu} />}
       {aba === "sem-internet" && <SemInternet />}

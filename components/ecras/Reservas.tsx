@@ -8,7 +8,8 @@ import { CHAVES, aparelhoId, disponibilidadeLocal, reservarSemRede, reservasPorE
 import { useFila, useLigacao } from "@/lib/sem-rede/react";
 import type { Accao } from "@/lib/sem-rede/fila";
 import { ORIGEM, data, hora, hojeEmLuanda, kz, noites, plural, somaDias } from "@/lib/formato";
-import type { Disponibilidade, Hospede, Origem, Reserva } from "@/lib/tipos";
+import type { Cliente, Disponibilidade, Hospede, Origem, Reserva } from "@/lib/tipos";
+import { AvisoCredito, EscolherCliente, comEstaEstadia, comoCliente, useCreditoEmpresa } from "@/components/Empresa";
 import { Carregar, Moldura } from "@/components/Moldura";
 import { Folha } from "@/components/Folha";
 import { AvisoCopia, Erro, ErroDeCarga, Escolha, EstadoReservaPill, useAccao, useCarga } from "@/components/comum";
@@ -75,7 +76,17 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
   const [origem, setOrigem] = useState<Origem>("balcao");
   const [nota, setNota] = useState("");
   const [combinado, setCombinado] = useState("");
+  const [empresa, setEmpresa] = useState<Cliente | null>(null);
   const { ocupado, erro, fazer } = useAccao();
+
+  // O hóspede que já ficou em nome de uma empresa traz essa empresa (pode tirar-se).
+  useEffect(() => {
+    if (!hospede || semRede) return;
+    let vivo = true;
+    api.hospedeEmpresa(hospede.id).then((e) => { if (vivo && e) setEmpresa((actual) => actual ?? comoCliente(e)); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [hospede, semRede]);
+  const creditoEmpresa = useCreditoEmpresa(semRede ? null : empresa?.id ?? null);
 
   const datasOk = entrada && saida && saida > entrada;
   useEffect(() => {
@@ -143,7 +154,13 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
           else onGuardada?.(r.accao);
           return;
         }
-        const r = await fazer(() => api.reservaGuardar(p));
+        const r = await fazer(async () => {
+          const feita = await api.reservaGuardar(p);
+          // A empresa que paga fica na reserva logo a seguir (e o hóspede ligado a ela).
+          // Se falhar, a reserva já está feita: abre-se na mesma e a empresa põe-se lá («Em nome de uma empresa»).
+          if (empresa) await api.reservaEmpresaDefinir(feita.id, empresa.id).catch(() => null);
+          return feita;
+        });
         if (r) onFeita(r);
       }}
     >
@@ -256,6 +273,14 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
           </>
         )}
       </fieldset>
+
+      {!semRede && (
+        <div className="space-y-2">
+          <span className="field-label">Em nome de uma empresa (opcional)</span>
+          <EscolherCliente valor={empresa} onMudar={setEmpresa} empresa />
+          {creditoEmpresa && <AvisoCredito c={comEstaEstadia(creditoEmpresa, total)} comEsta={total > 0} />}
+        </div>
+      )}
 
       <div>
         <span className="field-label">Como reservou</span>

@@ -42,6 +42,15 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   sem a chave `preco_combinado` mantém o que a reserva tiver. Provas em `base-de-testes/tarifas/`.
 - A folha «Nova reserva» muda o endereço com `history.replaceState` (`mesmaPagina`) só enquanto se está em `/reservas`:
   ao abrir a reserva acabada de fazer, a folha fecha-se e não pode voltar a escrever `/reservas` por cima do endereço novo.
+- Empresas e limite de crédito (migração `20270761090000_hotel_empresas_credito.sql`): a empresa que paga uma estadia é
+  um cliente do BOSS com NIF (`reservas.empresa_id`; nunca o «Consumidor final»), posta na nova reserva ou na reserva
+  («Em nome de uma empresa», `reserva_empresa_definir`); o hóspede fica ligado a ela (`hospedes.empresa_id`) e a reserva
+  seguinte já a propõe (`hospede_empresa`). No check-out, a crédito para essa empresa já vem marcado. O limite é do
+  cliente do BOSS (`billing_clients.credit_limit`, só o gerente, Gestão › Empresas) e o que conta é o das Contas a
+  receber (FT/ND emitidas, total − pago) mais as estadias da empresa em casa (todas as noites + extras − caução), mais
+  a estadia em causa (`hotel._credito`). É sempre um aviso (perto a 80 %, passa acima), nunca um bloqueio
+  (`components/Empresa.tsx`). A migração não reescreve funções que já existiam: só colunas e funções novas. Provas em
+  `appbossao/supabase/tests/hotel/20_provas_empresas.sql` e `base-de-testes/empresas/` (navegador sobre essa base).
 - Reserva online: `/reservar/<código>` (sem login) e o mesmo formulário dentro do website do hotel com
   `/incorporar.js`. O Progressier nunca aparece nessas páginas.
 - Tipos que usam os quartos de outro (`hotel.tipos.usa_quartos_de`, migração `20270428090000_hotel_quartos_partilhados.sql`):
