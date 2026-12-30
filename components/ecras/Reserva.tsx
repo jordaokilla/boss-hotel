@@ -12,6 +12,7 @@ import type { AlertaHospede, Cliente, Conta, CreditoEmpresa, DocIdent, Disponibi
 import { AvisoCredito, EscolherCliente, comEstaEstadia, comoCliente, useCreditoEmpresa } from "@/components/Empresa";
 import { CancelarReserva } from "@/components/CancelarReserva";
 import { Carregar, Moldura } from "@/components/Moldura";
+import { PequenoAlmocoDaReserva } from "@/components/PequenoAlmoco";
 import { Folha } from "@/components/Folha";
 import { ImprimirDocumento } from "@/components/ImprimirDocumento";
 import { ImprimirOuEnviar } from "@/components/ImprimirOuEnviar";
@@ -527,6 +528,10 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
           {erroImpressao && <Erro texto={`A factura ficou guardada, mas não saiu na impressora: ${erroImpressao}`} />}
           <ImprimirSemInternet eu={eu} f={saidaAqui.args.factura} />
         </section>
+      )}
+
+      {!semRede && ["pendente", "confirmada", "em_casa", "saiu"].includes(c.estado) && (
+        <PequenoAlmocoDaReserva key={c.id} reserva={c.id} alteravel={["pendente", "confirmada", "em_casa"].includes(c.estado)} />
       )}
 
       {facturaFinal?.invoice_id && (
