@@ -427,7 +427,7 @@ function Reserva({ eu, id }: { eu: Eu; id: string }) {
               <Linha nome="Preço" valor={kz(c.total)} />
               <ResumoPrecos precos={c.precos!} comDatas />
             </div>
-          ) : <Linha nome="Preço" valor={`${kz(c.preco_noite)} × ${c.noites} = ${kz(c.total)}${c.precos?.[0]?.pessoas ? ` · preço de ${c.precos[0].pessoas} pessoas` : ""}`} />}
+          ) : <Linha nome="Preço" valor={`${kz(c.preco_noite)} × ${c.noites} = ${kz(c.total)}${c.precos?.[0]?.pessoas ? ` · preço de ${plural(c.precos[0].pessoas, "pessoa", "pessoas")}` : ""}`} />}
           {c.preco_combinado != null && <p className="py-2 text-sm text-muted">Preço combinado{c.preco_combinado_por ? ` por ${c.preco_combinado_por}` : ""}{c.preco_combinado_em ? ` a ${data(c.preco_combinado_em.slice(0, 10))}` : ""}.</p>}
           {c.caucao > 0 && <Linha nome="Caução por usar" valor={kz(c.caucao)} />}
         </div>

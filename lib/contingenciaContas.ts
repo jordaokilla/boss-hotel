@@ -92,7 +92,7 @@ export function linhasDaEstadia(e: EstadiaCopia, noites: number, regimeSemIva: s
   for (const s of e.noites) {
     if (falta <= 0) break;
     const q = Math.min(falta, s.noites);
-    const nome = `Alojamento · ${e.tipo}${s.pessoas ? ` · ${s.pessoas} pessoas` : ""}${e.quarto ? ` · quarto ${e.quarto}` : ""}${s.epoca ? ` · ${s.epoca}` : ""} (${dataPt(s.de)} a ${dataPt(somaDias(s.de, q))})`;
+    const nome = `Alojamento · ${e.tipo}${s.pessoas ? ` · ${s.pessoas} ${s.pessoas === 1 ? "pessoa" : "pessoas"}` : ""}${e.quarto ? ` · quarto ${e.quarto}` : ""}${s.epoca ? ` · ${s.epoca}` : ""} (${dataPt(s.de)} a ${dataPt(somaDias(s.de, q))})`;
     linhas.push(...linha(e.product_id, nome, q, s.liquido, e.taxa, e.isencao, regimeSemIva));
     falta -= q;
   }

@@ -128,6 +128,13 @@ function ocupacoes(capacidade: number): number[] {
   return Array.from({ length: Math.max(0, Math.min(capacidade, 20) - 1) }, (_, i) => i + 2);
 }
 
+/** Valor escrito que não serve: não é um número ou passa o máximo que a base aceita (100 000 000 Kz). */
+function kzInvalido(v: string | undefined) {
+  if ((v ?? "").trim() === "") return false;
+  const n = lerKz(v ?? "");
+  return n === null || n > 100_000_000;
+}
+
 /** Os preços escritos para guardar: só as ocupações que o tipo leva; vazio = sem preço próprio. */
 function precosParaGuardar(valores: Record<number, string>, capacidade: number) {
   return ocupacoes(capacidade).map((n) => ({ pessoas: n, preco: lerKz(valores[n] ?? "") }));
@@ -151,7 +158,7 @@ function CamposOcupacao({ id, capacidade, base, valores, onMudar, legenda, ajuda
   semValor?: (n: number) => string;
 }) {
   const lista = ocupacoes(capacidade);
-  const invalido = lista.some((n) => (valores[n] ?? "").trim() !== "" && lerKz(valores[n]) === null);
+  const invalido = lista.some((n) => kzInvalido(valores[n]));
   if (lista.length === 0) return null;
   // Sem preço para uma ocupação, vale o da ocupação mais alta preenchida abaixo dela (ou o de 1 pessoa).
   const vale = (n: number): string => {
@@ -171,7 +178,7 @@ function CamposOcupacao({ id, capacidade, base, valores, onMudar, legenda, ajuda
           <input id={`${id}-${n}`} className="field tabular-nums" inputMode="decimal" placeholder={vale(n)} value={valores[n] ?? ""} onChange={(e) => onMudar({ ...valores, [n]: e.target.value })} />
         </div>
       ))}
-      <p className="hint">{invalido ? "Escreva só o valor, por exemplo 150 000." : ajuda}</p>
+      <p className="hint">{invalido ? "Escreva só o valor, por exemplo 150 000 (no máximo 100 000 000)." : ajuda}</p>
     </fieldset>
   );
 }
@@ -190,7 +197,8 @@ function JuntarTipo({ tipo, para, onFeito }: { tipo: TipoQuarto; para: TipoQuart
       <p className="text-sm text-muted">
         Em vez de dois tipos, fica só «{para.nome}», com o preço de «{tipo.nome}» ({kz(tipo.preco_noite)}) como preço para várias
         pessoas. As reservas por acontecer e as estadias em curso passam para «{para.nome}» com o mesmo preço que já tinham. As
-        facturas antigas não mudam, e «{tipo.nome}» fica desligado (não se apaga).
+        facturas antigas não mudam, e «{tipo.nome}» fica desligado (não se apaga). Na limpeza deixa de aparecer «Pôr mais uma cama»
+        nestes quartos: a recepção vê as pessoas na reserva.
       </p>
       <div>
         <label className="field-label" htmlFor="j-pessoas">É o preço para</label>
@@ -222,7 +230,9 @@ function FormTipo({ tipo, tipos, ocupacao, onFeito, onJuntado }: { tipo: TipoQua
   const antes = ocupacao.tipos.filter((p) => p.tipo_id === tipo?.id);
   const [ocup, setOcup] = useState<Record<number, string>>(Object.fromEntries(antes.map((p) => [p.pessoas, String(p.preco)])));
   const cap = Number(f.capacidade) || 1;
-  const ocupInvalida = ocupacoes(cap).some((n) => (ocup[n] ?? "").trim() !== "" && lerKz(ocup[n]) === null);
+  const ocupInvalida = ocupacoes(cap).some((n) => kzInvalido(ocup[n]));
+  // Se o tipo novo ficou guardado e só os preços por ocupação falharam, tentar outra vez actualiza-o em vez de o criar de novo.
+  const [criado, setCriado] = useState<string | null>(null);
   const produto = lista.find((p) => p.product_id === f.product);
   const base = produto ? kz(produto.preco) : tipo?.preco_noite != null ? kz(tipo.preco_noite) : "o do produto";
   const grupo = tipo?.usa_quartos_de ? tipos.find((t) => t.id === tipo.usa_quartos_de) ?? null : null;
@@ -230,8 +240,9 @@ function FormTipo({ tipo, tipos, ocupacao, onFeito, onJuntado }: { tipo: TipoQua
     <form className="space-y-3" onSubmit={async (e) => {
       e.preventDefault();
       const r = await a.fazer(async () => {
-        const l = await api.tipoGuardar({ id: tipo?.id ?? null, product: f.product, nome: f.nome, descricao: f.descricao, capacidade: Number(f.capacidade), visivel_online: f.visivel_online, activo: f.activo, usa_quartos_de: f.usa || null, limite_noite: f.usa && f.limite ? Number(f.limite) : null });
-        const id = tipo?.id ?? l.find((t) => t.nome === f.nome.trim())?.id;
+        const l = await api.tipoGuardar({ id: tipo?.id ?? criado, product: f.product, nome: f.nome, descricao: f.descricao, capacidade: Number(f.capacidade), visivel_online: f.visivel_online, activo: f.activo, usa_quartos_de: f.usa || null, limite_noite: f.usa && f.limite ? Number(f.limite) : null });
+        const id = tipo?.id ?? criado ?? l.find((t) => t.nome === f.nome.trim())?.id;
+        if (!tipo && id) setCriado(id);
         const novos = precosParaGuardar(ocup, cap);
         const o = id && !mesmaTabela(antes, novos) ? await api.ocupacaoGuardar(id, novos) : null;
         return { l, o };
@@ -329,6 +340,7 @@ function Quartos() {
   const [quarto, setQuarto] = useState<Quarto | null | "novo">(null);
   const [aviso, setAviso] = useState<string | null>(null);
   if (tipos.erro && !tipos.dados) return <ErroDeCarga erro={tipos.erro} onTentar={tipos.recarregar} />;
+  if (ocupacao.erro && !ocupacao.dados) return <ErroDeCarga erro={ocupacao.erro} onTentar={ocupacao.recarregar} />;
   if (!tipos.dados || !quartos.dados || !ocupacao.dados) return <Carregar />;
   const oc = ocupacao.dados;
   return (
@@ -397,16 +409,18 @@ function FormEpoca({ epoca, tipos, ocupacao, onFeito }: { epoca: Epoca | null; t
   const antesOc = (tipoId: string) => ocupacao.epocas.filter((p) => p.tipo_id === tipoId && p.epoca_id === epoca?.id);
   const [ocup, setOcup] = useState<Record<string, Record<number, string>>>(Object.fromEntries(comOcupacao.map((t) =>
     [t.id, Object.fromEntries(antesOc(t.id).map((p) => [p.pessoas, String(p.preco)]))])));
-  const ocupInvalida = comOcupacao.some((t) => ocupacoes(t.capacidade).some((n) => (ocup[t.id]?.[n] ?? "").trim() !== "" && lerKz(ocup[t.id][n]) === null));
+  const ocupInvalida = comOcupacao.some((t) => ocupacoes(t.capacidade).some((n) => kzInvalido(ocup[t.id]?.[n])));
+  const [criada, setCriada] = useState<string | null>(null);
   const invalido = ocupInvalida || activos.some((t) => (precos[t.id] ?? "").trim() !== "" && lerKz(precos[t.id]) === null);
   const algum = activos.some((t) => lerKz(precos[t.id] ?? "") !== null);
   return (
     <form className="space-y-4" onSubmit={async (e) => {
       e.preventDefault();
       const r = await a.fazer(async () => {
-        const l = await api.epocaGuardar({ id: epoca?.id ?? null, nome, de, ate,
+        const l = await api.epocaGuardar({ id: epoca?.id ?? criada, nome, de, ate,
           precos: activos.map((t) => ({ tipo_id: t.id, preco: lerKz(precos[t.id] ?? "") })) });
-        const id = epoca?.id ?? l.find((x) => x.nome === nome.trim() && x.de === de)?.id;
+        const id = epoca?.id ?? criada ?? l.find((x) => x.nome === nome.trim() && x.de === de)?.id;
+        if (!epoca && id) setCriada(id);
         let o: Ocupacao | null = null;
         if (id) for (const t of comOcupacao) {
           const novos = precosParaGuardar(ocup[t.id] ?? {}, t.capacidade);
@@ -498,6 +512,7 @@ function Precos() {
   const [aberta, setAberta] = useState<Epoca | null | "nova">(null);
   const [verPassadas, setVerPassadas] = useState(false);
   if (epocas.erro && !epocas.dados) return <ErroDeCarga erro={epocas.erro} onTentar={epocas.recarregar} />;
+  if (ocupacao.erro && !ocupacao.dados) return <ErroDeCarga erro={ocupacao.erro} onTentar={ocupacao.recarregar} />;
   if (!epocas.dados || !tipos.dados || !ocupacao.dados) return <Carregar />;
   const oc = ocupacao.dados;
   const passadas = epocas.dados.filter((e) => e.passada);
