@@ -130,6 +130,24 @@ try {
     }
     await sec.scrollIntoViewIfNeeded(); await foto(page, nome); await ctx.close();
   }
+  // 4b. A excepção mudada aparece no relatório do gerente (quem e quando).
+  {
+    const ctx = await contexto(browser, { papel: "gerente" }); const page = await ctx.newPage();
+    await page.goto(`${BASE}/gestao?aba=pequeno-almoco`); await page.getByText("Excepções mudadas neste dia").waitFor({ timeout: 15000 });
+    const t = await texto(page);
+    ok(/Quarto 102 · deixou de incluir/.test(t) && /Quarto 102 · voltou ao tipo de quarto/.test(t) && /por Rui Recepção/.test(t), "relatório: as mudanças da excepção, com quem", t.slice(t.indexOf("Excepções mudadas"), t.indexOf("Excepções mudadas") + 300));
+    await page.locator("section").filter({ hasText: "Relatório do dia" }).screenshot({ path: `${PASTA}/p07-relatorio-excepcoes-tel.png` });
+    // Produto desactivado depois de escolhido: o gerente guarda na mesma (desliga a cobrança).
+    sql(`update public.billing_products set is_active = false where id = '00000000-0000-0000-0000-0000000005b3'`);
+    await page.reload(); await page.getByText("Pequeno-almoço dos hóspedes").waitFor({ timeout: 15000 });
+    ok(/Este produto está desactivado/.test(await texto(page)) && await page.getByRole("button", { name: "Guardar" }).isDisabled(), "produto desactivado: aviso e não se guarda com cobrança");
+    await page.getByRole("radio", { name: "Só registar" }).click();
+    await page.getByRole("button", { name: "Guardar" }).click();
+    await page.getByText("Guardado.").waitFor({ timeout: 8000 });
+    ok(val(`select not pa_cobrar from hotel.definicoes where company_id = '${EMP}'`) === "t", "produto desactivado: desliga-se a cobrança e guarda");
+    sql(`update public.billing_products set is_active = true where id = '00000000-0000-0000-0000-0000000005b3'`);
+    await ctx.close();
+  }
   // 5. Desligado: a reserva não mostra nada.
   sql(`update hotel.definicoes set pa_ligado = false where company_id = '${EMP}'`);
   {

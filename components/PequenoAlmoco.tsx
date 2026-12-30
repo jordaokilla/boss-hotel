@@ -22,7 +22,7 @@ function Caixa({ marcada, onMudar, titulo, texto, disabled }: { marcada: boolean
   );
 }
 
-function EscolherProduto({ actual, onEscolher }: { actual: DefinicoesPequenoAlmoco["produto"]; onEscolher: (p: ProdutoBoss) => void }) {
+function EscolherProduto({ actual, onEscolher, onRetirar }: { actual: DefinicoesPequenoAlmoco["produto"]; onEscolher: (p: ProdutoBoss) => void; onRetirar: () => void }) {
   const [texto, setTexto] = useState("");
   const [lista, setLista] = useState<ProdutoBoss[] | null>(null);
   const a = useAccao();
@@ -33,7 +33,13 @@ function EscolherProduto({ actual, onEscolher }: { actual: DefinicoesPequenoAlmo
   return (
     <div className="space-y-2">
       <p className="field-label">Produto do BOSS para cobrar</p>
-      {actual && <p className="rounded-lg bg-divider px-3 py-2 text-sm"><span className="font-semibold">{actual.nome}</span> · {kz(actual.preco)}</p>}
+      {actual && (
+        <div className="flex items-center justify-between gap-3 rounded-lg bg-divider px-3 py-2 text-sm">
+          <span className="min-w-0"><span className="font-semibold">{actual.nome}</span> · {kz(actual.preco)}
+            {actual.activo === false && <span className="block font-medium text-danger">Este produto está desactivado na Facturação: escolha outro.</span>}</span>
+          <button type="button" className="btn btn-ghost btn-sm shrink-0" onClick={onRetirar}>Retirar</button>
+        </div>
+      )}
       <div className="flex gap-2">
         <div className="relative flex-1">
           <Search size={16} aria-hidden className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
@@ -73,14 +79,16 @@ function Formulario({ d, onGuardada }: { d: DefinicoesPequenoAlmoco; onGuardada:
   const [ok, setOk] = useState(false);
   const a = useAccao();
   const mudar = <T,>(f: (v: T) => void) => (v: T) => { setOk(false); f(v); };
-  const valido = !!inicio && !!fim && fim > inicio && (!cobrar || !!produto);
+  const valido = !!inicio && !!fim && fim > inicio && (!cobrar || (!!produto && produto.activo !== false));
 
   return (
     <form className="card max-w-xl space-y-4 p-5" onSubmit={async (e) => {
       e.preventDefault();
       setOk(false);
       const r = await a.fazer(() => api.pequenoAlmocoGuardar({
-        ligado, inicio, fim, criancas, chegada, cobrar, produto_id: produto?.id ?? null,
+        ligado, inicio, fim, criancas, chegada, cobrar,
+        // o produto só segue quando muda (um produto desactivado depois de escolhido não impede guardar o resto)
+        ...((produto?.id ?? null) !== (d.produto?.id ?? null) ? { produto_id: produto?.id ?? null } : {}),
         tipos: d.tipos.map((t) => ({ id: t.id, incluido: !!tipos[t.id] })),
       }));
       if (r) { onGuardada(r); setOk(true); }
@@ -131,7 +139,7 @@ function Formulario({ d, onGuardada }: { d: DefinicoesPequenoAlmoco; onGuardada:
             ? "O restaurante lança o produto na conta do quarto. Servir sem cobrar só com o gerente do restaurante, e fica o nome dele."
             : "O restaurante pode servir; fica registado como «a mais», com o nome de quem picou, no relatório abaixo."}
         </p>
-        {cobrar && <EscolherProduto actual={produto} onEscolher={(p) => { setOk(false); setProduto({ id: p.product_id, nome: p.nome, preco: p.preco }); }} />}
+        {cobrar && <EscolherProduto actual={produto} onEscolher={(p) => { setOk(false); setProduto({ id: p.product_id, nome: p.nome, preco: p.preco, activo: true }); }} onRetirar={() => { setOk(false); setProduto(null); }} />}
       </div>
 
       <Erro texto={a.erro} />
@@ -167,12 +175,13 @@ function Relatorio() {
               {dados.excepcoes.map((x, i) => (
                 <li key={i} className="py-2.5 text-[15px]">
                   <span className="flex flex-wrap items-baseline justify-between gap-x-3">
-                    <span className={`font-semibold ${x.desfeito_em ? "text-muted line-through" : ""}`}>Quarto {x.quarto ?? "?"} · {TIPO[x.tipo]}</span>
+                    <span className={`font-semibold ${x.desfeito_em ? "text-muted line-through" : ""}`}>Quarto {x.quarto ?? "?"} · {x.tipo === "incluido" && x.por_excepcao ? "Incluído por excepção" : TIPO[x.tipo]}</span>
                     <span className="text-sm text-muted tabular-nums">{hora(x.em)}</span>
                   </span>
                   <span className="block text-sm text-muted">
                     {[
                       `Picado por ${x.por}`,
+                      x.por_excepcao ? `excepção posta por ${x.excepcao_por ?? "?"}` : null,
                       x.sem_internet ? "sem internet" : null,
                       x.cobrado ? "cobrado na conta do quarto" : x.autorizado_por ? `servido sem cobrar, autorizado por ${x.autorizado_por}` : x.tipo !== "incluido" ? "não cobrado" : null,
                       x.desfeito_em ? `desfeito por ${x.desfeito_por ?? "?"} às ${hora(x.desfeito_em)}${x.motivo ? ` (${x.motivo})` : ""}` : null,
@@ -181,6 +190,19 @@ function Relatorio() {
                 </li>
               ))}
             </ul>
+          )}
+          {(dados.mudancas?.length ?? 0) > 0 && (
+            <div className="space-y-1">
+              <p className="field-label">Excepções mudadas neste dia</p>
+              <ul className="divide-y divide-line">
+                {dados.mudancas!.map((m, i) => (
+                  <li key={i} className="py-2 text-sm">
+                    <span className="font-semibold">Quarto {m.quarto ?? "?"}</span> · {m.incluido === null ? "voltou ao tipo de quarto" : m.incluido ? "passou a incluir" : "deixou de incluir"}
+                    <span className="block text-muted">{m.hospede} · por {m.por} às {hora(m.em)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           <p className="hint">Tudo o que se pica fica guardado: desfazer não apaga, marca quem desfez, quando e porquê.</p>
         </>

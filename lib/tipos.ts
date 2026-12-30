@@ -562,7 +562,7 @@ export interface DefinicoesPequenoAlmoco {
   criancas: boolean;
   chegada: boolean;
   cobrar: boolean;
-  produto: { id: string; nome: string; preco: number } | null;
+  produto: { id: string; nome: string; preco: number; activo?: boolean } | null;
   /** Os restaurantes da empresa ligados a este hotel (onde aparece o separador). */
   restaurantes: string[];
   tipos: { id: string; nome: string; incluido: boolean }[];
@@ -583,5 +583,9 @@ export interface RelatorioPequenoAlmoco {
   excepcoes: {
     quarto: string | null; tipo: "incluido" | "a_mais" | "sem_incluido"; cobrado: boolean; em: string; por: string;
     autorizado_por: string | null; sem_internet: boolean; desfeito_em: string | null; desfeito_por: string | null; motivo: string | null;
+    /** Estava incluído só por uma excepção posta na reserva (e por quem). */
+    por_excepcao?: boolean; excepcao_por?: string | null;
   }[];
+  /** As excepções mudadas neste dia: quem incluiu ou tirou o pequeno-almoço de uma reserva (incluido nulo = como o tipo). */
+  mudancas?: { quarto: string | null; hospede: string | null; incluido: boolean | null; por: string; em: string }[];
 }
