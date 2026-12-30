@@ -40,6 +40,16 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   tipo dá o preço de hoje a todas, o check-out antecipado corta os troços. A conta e a factura têm uma linha de
   alojamento por troço, e o total da reserva (`_estadia_total`) é a soma dessas linhas, igual à factura. `reserva_guardar`
   sem a chave `preco_combinado` mantém o que a reserva tiver. Provas em `base-de-testes/tarifas/`.
+- Preço por ocupação (migração `20270740090000_hotel_preco_por_ocupacao.sql`): um tipo de quarto tem um preço por número
+  de pessoas (`hotel.tipo_ocupacao`, 2 até à capacidade; 1 pessoa é o preço do produto) e cada época o seu
+  (`hotel.epoca_ocupacao`; sem ele, preço da época + a diferença de fora). Contam os adultos, e as crianças só com
+  `definicoes.criancas_contam`; sem preço para uma ocupação vale o da mais alta preenchida abaixo. `hotel._estadia` recebe
+  `p_pessoas` e os troços levam `pessoas` quando o preço é de ocupação (a factura diz «· 2 pessoas», também no aparelho
+  sem internet, `lib/contingenciaContas.ts`). Mudar as pessoas só muda o preço quando muda a ocupação que manda
+  (`hotel._ocupacao`). `disponibilidade` recebe `p_adultos`/`p_criancas`. Gestão › Quartos (tabela em cada tipo e
+  «Juntar a…» para os tipos duplicados de antes, `hotel.tipo_juntar`: reservas por acontecer passam com o mesmo preço,
+  o tipo antigo fica desligado) e Gestão › Preços (épocas e «As crianças contam»). Provas: appbossao
+  `supabase/tests/hotel/20_provas_ocupacao.sql` e `base-de-testes/ocupacao/provas_navegador.mjs` (base dessas provas).
 - Multa por cancelamento tardio (migração `20270760090000_hotel_multa_cancelamento.sql`): cada hotel escolhe em
   Gestão › Hotel › Cancelamentos (`components/RegraCancelamento.tsx`) o prazo para cancelar sem custo (horas antes da
   hora do check-in do dia da chegada) e a parte da caução que fica como multa depois dele. A reserva guarda a regra do

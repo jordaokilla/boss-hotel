@@ -103,15 +103,16 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
   useEffect(() => {
     if (!datasOk || semRede) return;
     let vivo = true;
-    api.disponibilidade(entrada, saida)
+    // O preço depende das pessoas (preço por ocupação): espera um instante enquanto se escreve.
+    const t = setTimeout(() => api.disponibilidade(entrada, saida, null, { adultos: Number(adultos) || 1, criancas: Number(criancas) || 0 })
       .then((d) => { if (vivo) { setDisp(d); setErroDisp(null); } })
-      .catch((e) => { if (vivo && !eFalhaDeRede(e)) setErroDisp(e.message); });
-    return () => { vivo = false; };
-  }, [entrada, saida, datasOk, semRede]);
+      .catch((e) => { if (vivo && !eFalhaDeRede(e)) setErroDisp(e.message); }), 250);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [entrada, saida, datasOk, semRede, adultos, criancas]);
 
   // Sem internet, o que está livre calcula-se no aparelho, com a cópia e as reservas provisórias por enviar.
   const provisorias = reservasPorEnviar(fila);
-  const dispLocal = semRede && datasOk && copia.dados ? disponibilidadeLocal(copia.dados, entrada, saida, provisorias) : null;
+  const dispLocal = semRede && datasOk && copia.dados ? disponibilidadeLocal(copia.dados, entrada, saida, provisorias, Number(adultos) || 1, Number(criancas) || 0) : null;
   const dispVista = semRede ? dispLocal : disp;
 
   useEffect(() => {
@@ -241,7 +242,7 @@ export function NovaReserva({ inicial, onFeita, onGuardada }: {
               <span>
                 <span className="block font-semibold">{d.nome}</span>
                 <span className="block text-sm text-muted">
-                  {!cabe ? `Leva até ${d.capacidade} pessoas` : d.livres > 0 ? `${plural(d.livres, "livre", "livres")} · ${(d.precos?.length ?? 0) > 1 ? "preço por época" : `${kz(d.preco_noite)} a noite`}` : "Cheio nessas noites"}
+                  {!cabe ? `Leva até ${d.capacidade} pessoas` : d.livres > 0 ? `${plural(d.livres, "livre", "livres")} · ${(d.precos?.length ?? 0) > 1 ? "preço por época" : `${kz(d.preco_noite)} a noite`}${d.precos?.some((p) => p.pessoas) ? ` para ${plural(d.precos.find((p) => p.pessoas)!.pessoas!, "pessoa", "pessoas")}` : ""}` : "Cheio nessas noites"}
                 </span>
                 {pode && d.precos && d.precos.length > 1 && <ResumoPrecos precos={d.precos} />}
               </span>
